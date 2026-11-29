@@ -1,0 +1,15 @@
+[package]
+name = "zondock-ctl"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+hub-core.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+hub-api.workspace = true
+tokio.workspace = true
+tempfile.workspace = true
