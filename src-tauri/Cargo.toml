@@ -17,3 +17,4 @@ tokio.workspace = true
 chrono.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-window-state = "2"
+tauri-plugin-autostart = "2"

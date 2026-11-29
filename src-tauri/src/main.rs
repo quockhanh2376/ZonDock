@@ -6,10 +6,11 @@ use hub_api::Hub;
 use hub_core::{config, Attention, SessionKey, Snapshot, Store};
 use std::sync::Arc;
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, State, WindowEvent,
 };
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_window_state::StateFlags;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -53,6 +54,8 @@ fn toggle_widget(app: &AppHandle, force_show: bool) {
 
 fn main() {
     tauri::Builder::default()
+        // Off until the user ticks it in the tray menu (spec W6: autostart is optional).
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         // Remember where the widget sat; visibility is ours (tray), not restored.
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -82,12 +85,36 @@ fn main() {
 
             let show = MenuItem::with_id(app, "show", "Hiện ZonDock", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Thoát ZonDock", true, None::<&str>)?;
+            let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
+            let autostart = CheckMenuItem::with_id(
+                app,
+                "autostart",
+                "Khởi động cùng Windows",
+                true,
+                autostart_on,
+                None::<&str>,
+            )?;
+            let autostart_item = autostart.clone();
             let mut tray = TrayIconBuilder::with_id("zondock")
                 .tooltip("ZonDock")
-                .menu(&Menu::with_items(app, &[&show, &quit])?)
+                .menu(&Menu::with_items(app, &[&show, &autostart, &quit])?)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
+                .on_menu_event(move |app, event| match event.id.as_ref() {
                     "show" => toggle_widget(app, true),
+                    "autostart" => {
+                        // The menu already flipped the tick; make the OS match, or undo the tick.
+                        let want = autostart_item.is_checked().unwrap_or(false);
+                        let launcher = app.autolaunch();
+                        let result = if want {
+                            launcher.enable()
+                        } else {
+                            launcher.disable()
+                        };
+                        if let Err(e) = result {
+                            eprintln!("zondock: autostart: {e}");
+                            let _ = autostart_item.set_checked(!want);
+                        }
+                    }
                     // Exiting stops the hub and frees the port (spec §10).
                     "quit" => app.exit(0),
                     _ => {}
