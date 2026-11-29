@@ -9,6 +9,7 @@ serde_json.workspace = true
 chrono.workspace = true
 rusqlite.workspace = true
 getrandom.workspace = true
+hub-os.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
