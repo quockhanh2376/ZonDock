@@ -14,7 +14,8 @@ tokio.workspace = true
 axum.workspace = true
 tokio-stream.workspace = true
 futures-util.workspace = true
+chrono.workspace = true
 
 [dev-dependencies]
 ureq.workspace = true
-chrono.workspace = true
+hub-core.workspace = true

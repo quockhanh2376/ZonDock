@@ -16,7 +16,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 chrono = { version = "0.4", default-features = false, features = ["serde", "clock", "std"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 getrandom = "0.3"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 axum = "0.8"
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = "0.3"
