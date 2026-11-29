@@ -3,6 +3,8 @@
 use crate::event::{Event, Scope, Status, WindowHint};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
+
+pub use rusqlite::Error as DbError;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::path::Path;
 

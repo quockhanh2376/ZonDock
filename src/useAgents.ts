@@ -1,0 +1,56 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { applyChange, fromSnapshot, type ChangeRecord, type HubState, type Snapshot } from "./sessions.ts";
+
+/** Live hub state: listens for `hub_changed` first, then loads the snapshot (spec §3). */
+export function useAgents(): { state: HubState | null; error: string | null } {
+  const [state, setState] = useState<HubState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current: HubState | null = null;
+    let pending: ChangeRecord[] = [];
+    let disposed = false;
+
+    const load = async () => {
+      try {
+        let next = fromSnapshot(await invoke<Snapshot>("get_snapshot"));
+        for (const change of pending) next = applyChange(next, change) ?? next;
+        pending = [];
+        current = next;
+        if (!disposed) {
+          setState(next);
+          setError(null);
+        }
+      } catch (e) {
+        if (!disposed) setError(String(e));
+      }
+    };
+
+    const unlisten = listen<ChangeRecord>("hub_changed", ({ payload }) => {
+      if (!current) {
+        pending.push(payload);
+        return;
+      }
+      const next = applyChange(current, payload);
+      if (next === null) {
+        // Missed a revision: start over from a fresh snapshot.
+        current = null;
+        pending = [payload];
+        void load();
+        return;
+      }
+      current = next;
+      setState(next);
+    });
+    void unlisten.then(load);
+
+    return () => {
+      disposed = true;
+      void unlisten.then((stop) => stop());
+    };
+  }, []);
+
+  return { state, error };
+}

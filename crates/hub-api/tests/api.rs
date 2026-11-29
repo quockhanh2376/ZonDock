@@ -14,7 +14,9 @@ fn start_hub() -> u16 {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
             let store = hub_core::Store::open_in_memory().unwrap();
-            hub_api::serve(listener, store, TOKEN.into()).await.unwrap();
+            hub_api::serve(listener, hub_api::Hub::new(store, TOKEN.into(), port))
+                .await
+                .unwrap();
         })
     });
     port

@@ -12,7 +12,7 @@ use axum::{
     Json, Router,
 };
 use futures_util::{stream, StreamExt};
-use hub_core::{ChangeRecord, Event, Ingest, Store};
+use hub_core::{ChangeRecord, DbError, Event, Ingest, Snapshot, Store};
 use serde_json::json;
 use std::{
     convert::Infallible,
@@ -25,7 +25,8 @@ use tokio_stream::wrappers::BroadcastStream;
 pub const API_VERSION: u32 = 1;
 const MAX_BODY: usize = 32 * 1024;
 
-struct Hub {
+/// The hub state shared by the HTTP API and the in-process UI (Tauri commands).
+pub struct Hub {
     store: Mutex<Store>,
     token: String,
     port: u16,
@@ -35,6 +36,26 @@ struct Hub {
 type Shared = Arc<Hub>;
 
 impl Hub {
+    /// `port` is the loopback port the API listens on; requests must name it in Host.
+    pub fn new(store: Store, token: String, port: u16) -> Arc<Hub> {
+        let (changes, _) = broadcast::channel(1024);
+        Arc::new(Hub {
+            store: Mutex::new(store),
+            token,
+            port,
+            changes,
+        })
+    }
+
+    pub fn snapshot(&self) -> Result<Snapshot, DbError> {
+        self.store().snapshot()
+    }
+
+    /// Every committed change, in revision order. Subscribe before taking the snapshot.
+    pub fn subscribe(&self) -> broadcast::Receiver<ChangeRecord> {
+        self.changes.subscribe()
+    }
+
     fn store(&self) -> MutexGuard<'_, Store> {
         self.store
             .lock()
@@ -42,15 +63,14 @@ impl Hub {
     }
 }
 
-pub async fn serve(listener: TcpListener, store: Store, token: String) -> std::io::Result<()> {
+pub async fn serve(listener: TcpListener, hub: Arc<Hub>) -> std::io::Result<()> {
     let port = listener.local_addr()?.port();
-    let (changes, _) = broadcast::channel(1024);
-    let hub = Arc::new(Hub {
-        store: Mutex::new(store),
-        token,
-        port,
-        changes,
-    });
+    if port != hub.port {
+        return Err(std::io::Error::other(format!(
+            "hub expects port {}, listener is on {port}",
+            hub.port
+        )));
+    }
     let app = Router::new()
         .route("/v1/events", post(post_event))
         .route("/v1/sessions", get(get_sessions))

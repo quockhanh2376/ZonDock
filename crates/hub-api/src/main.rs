@@ -22,6 +22,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             )
         })?;
     eprintln!("zondock-hub listening on 127.0.0.1:{}", cfg.port);
-    hub_api::serve(listener, store, cfg.token).await?;
+    hub_api::serve(listener, hub_api::Hub::new(store, cfg.token, cfg.port)).await?;
     Ok(())
 }
