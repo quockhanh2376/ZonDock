@@ -70,10 +70,63 @@ pub fn target(agent: &str) -> Option<Target> {
     })
 }
 
-/// The hook command for this binary. Forward slashes and quotes survive bash, PowerShell and cmd alike.
-pub fn hook_command(agent: &str) -> io::Result<String> {
-    let exe = env::current_exe()?.to_string_lossy().replace('\\', "/");
-    Ok(format!("\"{exe}\" hook --agent {agent}"))
+/// The hook command that runs `ctl` (a zondock-ctl binary). Forward slashes and quotes survive
+/// bash, PowerShell and cmd alike.
+pub fn hook_command(ctl: &Path, agent: &str) -> String {
+    let exe = ctl.to_string_lossy().replace('\\', "/");
+    format!("\"{exe}\" hook --agent {agent}")
+}
+
+/// Registers `ctl` as `agent`'s hook. Returns the file it changed.
+pub fn install(agent: &str, ctl: &Path) -> io::Result<PathBuf> {
+    let target = target(agent).ok_or_else(|| io::Error::other(format!("unknown agent {agent}")))?;
+    let command = hook_command(ctl, agent);
+    match &target {
+        Target::Merge { path, events } => install_merge(path, events, agent, &command)?,
+        Target::Own { path, triggers } => install_own(path, triggers, &command)?,
+    }
+    let (Target::Merge { path, .. } | Target::Own { path, .. }) = target;
+    Ok(path)
+}
+
+/// Removes ZonDock's hooks for `agent`. Returns the file it changed.
+pub fn uninstall(agent: &str) -> io::Result<PathBuf> {
+    let target = target(agent).ok_or_else(|| io::Error::other(format!("unknown agent {agent}")))?;
+    match &target {
+        Target::Merge { path, .. } => uninstall_merge(path, agent)?,
+        Target::Own { path, .. } => uninstall_own(path)?,
+    }
+    let (Target::Merge { path, .. } | Target::Own { path, .. }) = target;
+    Ok(path)
+}
+
+/// Hook status of one agent, for doctor and the widget's Integrations screen.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookStatus {
+    pub agent: String,
+    pub installed: usize,
+    pub expected: usize,
+    pub path: PathBuf,
+}
+
+pub fn status(agent: &str) -> io::Result<HookStatus> {
+    let target = target(agent).ok_or_else(|| io::Error::other(format!("unknown agent {agent}")))?;
+    let installed = installed_events(&target, agent)?;
+    let (Target::Merge {
+        path,
+        events: expected,
+    }
+    | Target::Own {
+        path,
+        triggers: expected,
+    }) = target;
+    Ok(HookStatus {
+        agent: agent.into(),
+        installed,
+        expected: expected.len(),
+        path,
+    })
 }
 
 fn is_ours(handler: &Value, agent: &str) -> bool {
@@ -348,8 +401,13 @@ mod tests {
 
     #[test]
     fn hook_command_is_quoted() {
-        let cmd = hook_command("codex").unwrap();
-        assert!(cmd.starts_with('"') && cmd.ends_with("\" hook --agent codex"));
-        assert!(!cmd.contains('\\'));
+        let cmd = hook_command(
+            Path::new(r"C:\Program Files\ZonDock\zondock-ctl.exe"),
+            "codex",
+        );
+        assert_eq!(
+            cmd,
+            "\"C:/Program Files/ZonDock/zondock-ctl.exe\" hook --agent codex"
+        );
     }
 }

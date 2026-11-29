@@ -83,21 +83,12 @@ pub fn run() -> i32 {
 
     let mut any_hooks = false;
     for agent in AGENTS {
-        let target = install::target(agent).expect("known agent");
-        let (install::Target::Merge {
-            path,
-            events: expected,
-        }
-        | install::Target::Own {
-            path,
-            triggers: expected,
-        }) = &target;
-        match install::installed_events(&target, agent) {
-            Ok(0) => line(
+        match install::status(agent) {
+            Ok(st) if st.installed == 0 => line(
                 None,
-                format!("{agent}: hooks not installed ({})", path.display()),
+                format!("{agent}: hooks not installed ({})", st.path.display()),
             ),
-            Ok(n) => {
+            Ok(st) => {
                 any_hooks = true;
                 let note = if agent == "codex" {
                     "; Codex runs them only after you trust them in Codex"
@@ -105,17 +96,18 @@ pub fn run() -> i32 {
                     ""
                 };
                 line(
-                    Some(n == expected.len()),
+                    Some(st.installed == st.expected),
                     format!(
-                        "{agent}: {n}/{} hook events in {}{note}",
-                        expected.len(),
-                        path.display()
+                        "{agent}: {}/{} hook events in {}{note}",
+                        st.installed,
+                        st.expected,
+                        st.path.display()
                     ),
                 );
             }
             Err(e) => line(
                 Some(false),
-                format!("{agent}: cannot read {} ({e})", path.display()),
+                format!("{agent}: cannot read its hook config ({e})"),
             ),
         }
     }

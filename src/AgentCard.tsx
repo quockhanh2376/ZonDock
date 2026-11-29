@@ -12,7 +12,7 @@ const STATUS: Record<Status, { label: string; icon: LucideIcon; tone: string }> 
 
 const SNOOZE_MINUTES = 15;
 
-const AGENT_NAMES: Record<string, string> = {
+export const AGENT_NAMES: Record<string, string> = {
   "claude-code": "Claude Code",
   codex: "Codex CLI",
   kiro: "Kiro CLI",
