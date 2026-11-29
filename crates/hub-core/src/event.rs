@@ -44,6 +44,9 @@ pub struct WindowHint {
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pane_id: Option<String>,
+    /// Native window handle seen when the user sent the prompt (hub-os).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_id: Option<String>,
 }
 
 /// One v1 event as posted to `/v1/events` (spec §3, §8).

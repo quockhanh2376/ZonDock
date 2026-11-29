@@ -10,6 +10,9 @@ pub struct Mapped {
     pub session_id: String,
     pub status: Status,
     pub turn_id: Option<String>,
+    /// The user just acted in this agent's window (prompt sent, session opened), so the
+    /// foreground window is the agent's own.
+    pub user_present: bool,
 }
 
 pub fn map(agent: &str, payload: &Value) -> Option<Mapped> {
@@ -32,7 +35,8 @@ fn claude_code(p: &Value) -> Option<Mapped> {
             && p["message"]
                 .as_str()
                 .is_some_and(|m| m.contains("permission")));
-    let status = match p["hook_event_name"].as_str()? {
+    let event = p["hook_event_name"].as_str()?;
+    let status = match event {
         "SessionStart" | "SessionEnd" => Status::Idle,
         "UserPromptSubmit" | "PostToolUse" => Status::Running,
         "PermissionRequest" => Status::WaitingPermission,
@@ -46,6 +50,7 @@ fn claude_code(p: &Value) -> Option<Mapped> {
         session_id: text(p, "session_id")?,
         status,
         turn_id: None,
+        user_present: matches!(event, "UserPromptSubmit" | "SessionStart"),
     })
 }
 
@@ -55,7 +60,8 @@ fn codex(p: &Value) -> Option<Mapped> {
     if text(p, "agent_id").is_some() {
         return None;
     }
-    let status = match p["hook_event_name"].as_str()? {
+    let event = p["hook_event_name"].as_str()?;
+    let status = match event {
         "SessionStart" | "SessionEnd" => Status::Idle,
         "UserPromptSubmit" | "PostToolUse" => Status::Running,
         "PermissionRequest" => Status::WaitingPermission,
@@ -66,12 +72,14 @@ fn codex(p: &Value) -> Option<Mapped> {
         session_id: text(p, "session_id")?,
         status,
         turn_id: text(p, "turn_id"),
+        user_present: matches!(event, "UserPromptSubmit" | "SessionStart"),
     })
 }
 
 /// Kiro CLI V3 hooks (kiro.dev/docs/hooks/types). Accepts the 2.x camelCase spellings too.
 fn kiro(p: &Value) -> Option<Mapped> {
-    let status = match p["hook_event_name"].as_str()?.to_ascii_lowercase().as_str() {
+    let event = p["hook_event_name"].as_str()?.to_ascii_lowercase();
+    let status = match event.as_str() {
         "sessionstart" | "agentspawn" | "sessionend" => Status::Idle,
         "userpromptsubmit" | "posttooluse" => Status::Running,
         "permissionrequest" => Status::WaitingPermission,
@@ -83,6 +91,10 @@ fn kiro(p: &Value) -> Option<Mapped> {
         session_id: text(p, "session_id")?,
         status,
         turn_id: None,
+        user_present: matches!(
+            event.as_str(),
+            "userpromptsubmit" | "sessionstart" | "agentspawn"
+        ),
     })
 }
 
@@ -146,8 +158,14 @@ mod tests {
             Some(Mapped {
                 session_id: "s1".into(),
                 status: Status::Running,
-                turn_id: Some("t7".into())
+                turn_id: Some("t7".into()),
+                user_present: true,
             })
+        );
+        let stop = json!({"session_id": "s1", "turn_id": "t7", "hook_event_name": "Stop"});
+        assert!(
+            !map("codex", &stop).unwrap().user_present,
+            "Stop may fire while the user is elsewhere"
         );
         let s = |e, x| status("codex", e, x);
         assert_eq!(

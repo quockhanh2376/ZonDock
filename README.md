@@ -45,6 +45,8 @@ cargo run --bin zondock-hub
 
 Lần chạy đầu, hub tạo `config.json` (cổng, token, hostId) trong `%APPDATA%\ZonDock` trên Windows hoặc `~/.config/zondock` trên Linux. Đổi thư mục bằng biến `ZONDOCK_HOME`.
 
+**Bấm vào thẻ** để mở lại cửa sổ terminal/editor nơi bạn đã gửi prompt (Windows; mức cửa sổ, chưa chọn được tab) và tắt nhãn "Mới". Hook chụp cửa sổ lúc bạn gửi prompt, nên cần cài lại hook sau khi nâng cấp từ bản cũ.
+
 ## Nối agent
 
 Cách dễ nhất: mở widget → bấm biểu tượng bánh răng → **Integrations** → **Cài** cho từng agent. Widget dùng `zondock-ctl.exe` nằm cạnh app. Hoặc dùng dòng lệnh:

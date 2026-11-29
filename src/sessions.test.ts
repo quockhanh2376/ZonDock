@@ -12,6 +12,7 @@ const session = (id: string, status: Session["status"], unseen = false, updatedA
   projectName: null,
   unseen,
   snoozedUntil: null,
+  windowHint: null,
   needsVerify: false,
   updatedAt,
   revision: 1,

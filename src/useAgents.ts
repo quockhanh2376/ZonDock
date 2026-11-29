@@ -6,6 +6,8 @@ import { applyChange, fromSnapshot, type ChangeRecord, type HubState, type Sessi
 /** Live hub state: listens for `hub_changed` first, then loads the snapshot (spec §3). */
 export interface AgentActions {
   markSeen: (s: Session) => void;
+  /** Resolves to "window", "unavailable", "denied" or "unsupported". */
+  focus: (s: Session) => Promise<string>;
   snooze: (s: Session, minutes: number) => void;
 }
 
@@ -64,6 +66,10 @@ export function useAgents(): { state: HubState | null; error: string | null; act
   };
   const actions: AgentActions = {
     markSeen: (s) => call("mark_seen", s),
+    focus: (s) =>
+      invoke<string>("focus_session", { key: { hostId: s.hostId, agentType: s.agentType, sessionId: s.sessionId } }).catch(
+        () => "unavailable",
+      ),
     snooze: (s, minutes) => call("snooze_turn", s, { minutes }),
   };
 
