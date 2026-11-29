@@ -11,6 +11,16 @@ Widget desktop gom trạng thái các coding agent (Claude Code, Codex CLI, Kiro
 | `crates/zondock-ctl` | `zondock-ctl hook --agent claude-code`: đọc payload hook từ stdin, gửi sự kiện tới hub. Hub tắt thì vẫn thoát 0 |
 | `src-tauri/` + `src/` | Widget Tauri 2 + React 19: nhúng hub trong cùng tiến trình, mỗi phiên agent là một thẻ, sắp theo chờ duyệt → xong chưa xem → xong → chạy → rảnh |
 
+## Cài đặt (Windows)
+
+Mỗi lần CI chạy trên `main` tạo bộ cài `ZonDock-setup` trong mục **Artifacts** của lượt chạy (tab Actions trên GitHub). Giải nén, chạy file `ZonDock_*_x64-setup.exe`. Bộ cài cho người dùng hiện tại, không cần quyền Administrator, cài vào `%LOCALAPPDATA%\ZonDock` cùng `zondock-ctl.exe`. Bộ cài chưa được ký nên Windows SmartScreen có thể cảnh báo ("More info" → "Run anyway").
+
+Sau khi cài, nối Claude Code bằng bản `zondock-ctl` đã cài (thay hook cũ nếu trước đó cài từ `target\debug`):
+
+```bash
+& "$env:LOCALAPPDATA\ZonDock\zondock-ctl.exe" hooks install --agent claude-code
+```
+
 ## Chạy thử
 
 ```bash

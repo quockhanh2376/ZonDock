@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "externalBin": ["binaries/zondock-ctl"],
+    "shortDescription": "Status of your coding agents in one widget",
+    "windows": {
+      "nsis": { "installMode": "currentUser" }
+    }
+  }
+}
