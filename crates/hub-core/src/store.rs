@@ -107,6 +107,17 @@ CREATE TABLE changes (revision INTEGER PRIMARY KEY, data TEXT NOT NULL);
 PRAGMA user_version = 1;
 ";
 
+/// v2: changes carry their creation time (Unix seconds) so old ones can be pruned (spec §9).
+const MIGRATE_V2: &str = "
+ALTER TABLE changes ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+UPDATE changes SET created_at = unixepoch();
+PRAGMA user_version = 2;
+";
+
+const KEEP_CHANGES_DAYS: i64 = 7;
+const KEEP_RECEIPTS_DAYS: i64 = 30;
+const PRUNE_BATCH: i64 = 500;
+
 pub struct Store {
     conn: Connection,
 }
@@ -123,8 +134,11 @@ impl Store {
     fn init(conn: Connection) -> rusqlite::Result<Self> {
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version == 0 {
+        if version < 1 {
             conn.execute_batch(SCHEMA_V1)?;
+        }
+        if version < 2 {
+            conn.execute_batch(MIGRATE_V2)?;
         }
         let mut store = Store { conn };
         let tx = store.conn.transaction()?;
@@ -189,7 +203,7 @@ impl Store {
         let revision = match &record {
             Some(r) => {
                 tx.execute(
-                    "INSERT INTO changes (revision, data) VALUES (?1, ?2)",
+                    "INSERT INTO changes (revision, data, created_at) VALUES (?1, ?2, unixepoch())",
                     params![r.revision, to_json(&r.change)],
                 )?;
                 r.revision
@@ -269,11 +283,53 @@ impl Store {
         put_session(&tx, &session)?;
         let change = Change::Session(session);
         tx.execute(
-            "INSERT INTO changes (revision, data) VALUES (?1, ?2)",
+            "INSERT INTO changes (revision, data, created_at) VALUES (?1, ?2, unixepoch())",
             params![revision, to_json(&change)],
         )?;
         tx.commit()?;
         Ok(Some(ChangeRecord { revision, change }))
+    }
+
+    /// Oldest revision still in the change log; a cursor before it needs a fresh snapshot.
+    pub fn oldest_change(&self) -> rusqlite::Result<Option<i64>> {
+        self.conn
+            .query_row("SELECT MIN(revision) FROM changes", [], |r| r.get(0))
+    }
+
+    /// Drops changes older than 7 days (never the newest, which carries the current revision),
+    /// receipts older than 30 days and notifications no longer covered by the change log.
+    /// Deletes in small batches so a hook never waits long on the store. Returns rows removed.
+    pub fn prune(&self, now: DateTime<Utc>) -> rusqlite::Result<usize> {
+        let changes_cutoff = (now - chrono::Duration::days(KEEP_CHANGES_DAYS)).timestamp();
+        let receipts_cutoff = (now - chrono::Duration::days(KEEP_RECEIPTS_DAYS)).to_rfc3339();
+        // Each statement deletes at most PRUNE_BATCH rows; repeat until a batch comes up short.
+        let drain = |sql: &str, cutoff: &dyn rusqlite::ToSql| -> rusqlite::Result<usize> {
+            let mut removed = 0;
+            loop {
+                let n = self.conn.execute(sql, params![cutoff, PRUNE_BATCH])?;
+                removed += n;
+                if n < PRUNE_BATCH as usize {
+                    return Ok(removed);
+                }
+            }
+        };
+        let mut removed = drain(
+            "DELETE FROM changes WHERE revision IN (SELECT revision FROM changes
+             WHERE created_at < ?1 AND revision < (SELECT MAX(revision) FROM changes) LIMIT ?2)",
+            &changes_cutoff,
+        )?;
+        removed += drain(
+            "DELETE FROM event_receipts WHERE rowid IN
+             (SELECT rowid FROM event_receipts WHERE received_at < ?1 LIMIT ?2)",
+            &receipts_cutoff,
+        )?;
+        let oldest = self.oldest_change()?.unwrap_or(0);
+        removed += drain(
+            "DELETE FROM notifications WHERE revision IN
+             (SELECT revision FROM notifications WHERE revision < ?1 LIMIT ?2)",
+            &oldest,
+        )?;
+        Ok(removed)
     }
 
     pub fn changes_since(&self, after: i64) -> rusqlite::Result<Vec<ChangeRecord>> {
@@ -591,6 +647,83 @@ mod tests {
             store.set_attention(&missing, 1, Attention::Seen).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn prune_keeps_the_newest_change_and_recent_receipts() {
+        let mut store = Store::open_in_memory().unwrap();
+        for (i, status) in [Status::Running, Status::Completed, Status::Running]
+            .into_iter()
+            .enumerate()
+        {
+            store
+                .ingest(&event(&format!("e{i}"), status, i as i64))
+                .unwrap();
+        }
+        let toast = Event {
+            scope: Scope::Application,
+            source: crate::event::Source::OsNotification,
+            session_id: None,
+            status: None,
+            event_kind: Some(crate::event::EventKind::Notification),
+            ..event("toast", Status::Idle, 0)
+        };
+        store.ingest(&toast).unwrap();
+        assert_eq!(store.oldest_change().unwrap(), Some(1));
+
+        // Nothing is old yet.
+        assert_eq!(store.prune(Utc::now()).unwrap(), 0);
+
+        // 8 days on: changes 1..3 go, 4 (newest) stays; receipts stay (30 days), and so does the
+        // dedup they provide; the notification at revision 4 is still covered.
+        let removed = store.prune(Utc::now() + chrono::Duration::days(8)).unwrap();
+        assert_eq!(removed, 3);
+        assert_eq!(store.oldest_change().unwrap(), Some(4));
+        assert_eq!(store.revision().unwrap(), 4);
+        assert_eq!(
+            store.ingest(&event("e0", Status::Running, 0)).unwrap(),
+            Ingest::Duplicate { revision: 1 }
+        );
+        assert_eq!(store.snapshot().unwrap().notifications.len(), 1);
+        assert_eq!(only_session(&mut store).status, Status::Running);
+
+        // 31 days on: receipts go too.
+        assert_eq!(
+            store
+                .prune(Utc::now() + chrono::Duration::days(31))
+                .unwrap(),
+            4
+        );
+        // A new change still gets the next revision.
+        assert!(matches!(
+            store.ingest(&event("e9", Status::Completed, 9)).unwrap(),
+            Ingest::Accepted { revision: 5, .. }
+        ));
+    }
+
+    #[test]
+    fn upgrades_a_v1_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v1.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(SCHEMA_V1).unwrap();
+            conn.execute("INSERT INTO changes (revision, data) VALUES (7, '{}')", [])
+                .unwrap();
+        }
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(store.revision().unwrap(), 7);
+        let version: i64 = store
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+        assert!(matches!(
+            store.ingest(&event("a", Status::Running, 1)).unwrap(),
+            Ingest::Accepted { revision: 8, .. }
+        ));
+        // Migrated rows count as created now, so they survive a prune today.
+        assert_eq!(store.prune(Utc::now()).unwrap(), 0);
     }
 
     #[test]

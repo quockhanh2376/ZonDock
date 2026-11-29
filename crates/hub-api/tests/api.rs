@@ -7,19 +7,26 @@ use std::{
 const TOKEN: &str = "secret";
 
 fn start_hub() -> u16 {
+    start_hub_with_handle().0
+}
+
+fn start_hub_with_handle() -> (u16, std::sync::Arc<hub_api::Hub>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
+    let hub = hub_api::Hub::new(
+        hub_core::Store::open_in_memory().unwrap(),
+        TOKEN.into(),
+        port,
+    );
+    let served = hub.clone();
     std::thread::spawn(move || {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-            let store = hub_core::Store::open_in_memory().unwrap();
-            hub_api::serve(listener, hub_api::Hub::new(store, TOKEN.into(), port))
-                .await
-                .unwrap();
+            hub_api::serve(listener, served).await.unwrap();
         })
     });
-    port
+    (port, hub)
 }
 
 fn event(id: &str, status: &str) -> Value {
@@ -160,4 +167,38 @@ fn stream_replays_from_last_event_id_then_goes_live() {
         }
         other => panic!("expected 409, got {other:?}"),
     }
+}
+
+#[test]
+fn stream_asks_for_a_snapshot_when_the_cursor_was_pruned() {
+    let (port, hub) = start_hub_with_handle();
+    for id in ["a", "b", "c"] {
+        post(port, &event(id, "running").to_string());
+    }
+    hub.prune(chrono::Utc::now() + chrono::Duration::days(8))
+        .unwrap();
+    let stream = |cursor: &str| {
+        ureq::get(&format!("http://127.0.0.1:{port}/v1/stream"))
+            .set("Authorization", &format!("Bearer {TOKEN}"))
+            .set("Last-Event-ID", cursor)
+            .timeout(Duration::from_secs(2))
+    };
+    // Only revision 3 is left: cursor 2 can still replay it, cursor 1 cannot.
+    match stream("1").call() {
+        Err(ureq::Error::Status(409, r)) => {
+            assert_eq!(
+                r.into_json::<Value>().unwrap()["error"]["code"],
+                "snapshot_required"
+            )
+        }
+        other => panic!("expected 409, got {other:?}"),
+    }
+    let ok = stream("2").call().unwrap();
+    let mut lines = BufReader::new(ok.into_reader()).lines().map(Result::unwrap);
+    assert_eq!(
+        lines
+            .find_map(|l| l.strip_prefix("id: ").map(str::to_owned))
+            .unwrap(),
+        "3"
+    );
 }

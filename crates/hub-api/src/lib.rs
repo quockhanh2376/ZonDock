@@ -65,6 +65,11 @@ impl Hub {
         Ok(())
     }
 
+    /// Drops data past its retention (spec §9); see `Store::prune`.
+    pub fn prune(&self, now: chrono::DateTime<chrono::Utc>) -> Result<usize, DbError> {
+        self.store().prune(now)
+    }
+
     /// Every committed change, in revision order. Subscribe before taking the snapshot.
     pub fn subscribe(&self) -> broadcast::Receiver<ChangeRecord> {
         self.changes.subscribe()
@@ -85,6 +90,17 @@ pub async fn serve(listener: TcpListener, hub: Arc<Hub>) -> std::io::Result<()> 
             hub.port
         )));
     }
+    // Prune at start, then hourly (spec §9 retention).
+    let pruner = hub.clone();
+    tokio::spawn(async move {
+        let mut hourly = tokio::time::interval(std::time::Duration::from_secs(3600));
+        loop {
+            hourly.tick().await;
+            if let Err(e) = pruner.prune(chrono::Utc::now()) {
+                eprintln!("zondock: prune failed: {e}");
+            }
+        }
+    });
     let app = Router::new()
         .route("/v1/events", post(post_event))
         .route("/v1/sessions", get(get_sessions))
@@ -206,11 +222,13 @@ async fn get_stream(State(hub): State<Shared>, headers: HeaderMap) -> Response {
     let live = hub.changes.subscribe();
     let backlog = {
         let store = hub.store();
-        let Ok(current) = store.revision() else {
+        let (Ok(current), Ok(oldest)) = (store.revision(), store.oldest_change()) else {
             return unavailable();
         };
+        // A cursor from another database, or older than the pruned change log, cannot be replayed.
+        let replayable = |a: i64| a <= current && oldest.is_none_or(|o| a >= o - 1);
         match after {
-            Some(a) if a > current => {
+            Some(a) if !replayable(a) => {
                 return error(StatusCode::CONFLICT, "snapshot_required", None)
             }
             Some(a) => match store.changes_since(a) {
