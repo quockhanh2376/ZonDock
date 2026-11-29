@@ -11,6 +11,7 @@ const session = (id: string, status: Session["status"], unseen = false, updatedA
   turnCount: 1,
   projectName: null,
   unseen,
+  snoozedUntil: null,
   needsVerify: false,
   updatedAt,
   revision: 1,
@@ -24,7 +25,7 @@ test("sorts by attention, then newest", () => {
     session("unseen", "completed", true),
     session("err-unseen", "error", true, "2026-11-29T02:00:00Z"),
     session("wait", "waiting-permission"),
-  ]).map((s) => s.sessionId);
+  ], new Date()).map((s) => s.sessionId);
   assert.deepEqual(order, ["wait", "err-unseen", "unseen", "seen", "run", "idle"]);
 });
 
@@ -39,4 +40,12 @@ test("applies changes in order, skips old ones, reports gaps", () => {
     ["a", "completed"],
     ["b", "running"],
   ]);
+});
+
+test("a snoozed turn sinks until its reminder is due", () => {
+  const snoozed = { ...session("snoozed", "completed", true, "2026-11-29T03:00:00Z"), snoozedUntil: "2026-11-29T04:00:00Z" };
+  const sessions = [snoozed, session("seen", "completed", false, "2026-11-29T01:00:00Z"), session("unseen", "completed", true)];
+  const at = (iso: string) => sortSessions(sessions, new Date(iso)).map((s) => s.sessionId);
+  assert.deepEqual(at("2026-11-29T03:30:00Z"), ["unseen", "snoozed", "seen"]);
+  assert.deepEqual(at("2026-11-29T04:00:00Z"), ["snoozed", "unseen", "seen"]);
 });

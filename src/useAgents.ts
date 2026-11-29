@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { applyChange, fromSnapshot, type ChangeRecord, type HubState, type Snapshot } from "./sessions.ts";
+import { applyChange, fromSnapshot, type ChangeRecord, type HubState, type Session, type Snapshot } from "./sessions.ts";
 
 /** Live hub state: listens for `hub_changed` first, then loads the snapshot (spec §3). */
-export function useAgents(): { state: HubState | null; error: string | null } {
+export interface AgentActions {
+  markSeen: (s: Session) => void;
+  snooze: (s: Session, minutes: number) => void;
+}
+
+export function useAgents(): { state: HubState | null; error: string | null; actions: AgentActions } {
   const [state, setState] = useState<HubState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,5 +57,15 @@ export function useAgents(): { state: HubState | null; error: string | null } {
     };
   }, []);
 
-  return { state, error };
+  // The hub answers with a hub_changed event; nothing to update here.
+  const call = (command: string, s: Session, extra: Record<string, unknown> = {}) => {
+    const key = { hostId: s.hostId, agentType: s.agentType, sessionId: s.sessionId };
+    invoke(command, { key, turnCount: s.turnCount, ...extra }).catch((e) => setError(String(e)));
+  };
+  const actions: AgentActions = {
+    markSeen: (s) => call("mark_seen", s),
+    snooze: (s, minutes) => call("snooze_turn", s, { minutes }),
+  };
+
+  return { state, error, actions };
 }

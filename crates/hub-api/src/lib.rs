@@ -12,7 +12,7 @@ use axum::{
     Json, Router,
 };
 use futures_util::{stream, StreamExt};
-use hub_core::{ChangeRecord, DbError, Event, Ingest, Snapshot, Store};
+use hub_core::{Attention, ChangeRecord, DbError, Event, Ingest, SessionKey, Snapshot, Store};
 use serde_json::json;
 use std::{
     convert::Infallible,
@@ -49,6 +49,20 @@ impl Hub {
 
     pub fn snapshot(&self) -> Result<Snapshot, DbError> {
         self.store().snapshot()
+    }
+
+    /// Widget actions (spec §9 mark_seen / snooze_turn); subscribers see the change like any other.
+    pub fn set_attention(
+        &self,
+        key: &SessionKey,
+        turn_count: u32,
+        attention: Attention,
+    ) -> Result<(), DbError> {
+        let mut store = self.store();
+        if let Some(change) = store.set_attention(key, turn_count, attention)? {
+            let _ = self.changes.send(change);
+        }
+        Ok(())
     }
 
     /// Every committed change, in revision order. Subscribe before taking the snapshot.

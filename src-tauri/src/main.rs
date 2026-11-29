@@ -1,8 +1,9 @@
 // No console window behind the widget in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use chrono::{Duration, Utc};
 use hub_api::Hub;
-use hub_core::{config, Snapshot, Store};
+use hub_core::{config, Attention, SessionKey, Snapshot, Store};
 use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 use tokio::sync::broadcast::error::RecvError;
@@ -10,6 +11,25 @@ use tokio::sync::broadcast::error::RecvError;
 #[tauri::command]
 fn get_snapshot(hub: State<'_, Arc<Hub>>) -> Result<Snapshot, String> {
     hub.snapshot().map_err(|e| e.to_string())
+}
+
+/// The user opened a finished turn: drop its "new" flag. `turn_count` guards against a newer turn.
+#[tauri::command]
+fn mark_seen(hub: State<'_, Arc<Hub>>, key: SessionKey, turn_count: u32) -> Result<(), String> {
+    hub.set_attention(&key, turn_count, Attention::Seen)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn snooze_turn(
+    hub: State<'_, Arc<Hub>>,
+    key: SessionKey,
+    turn_count: u32,
+    minutes: u16,
+) -> Result<(), String> {
+    let until = Utc::now() + Duration::minutes(minutes.into());
+    hub.set_attention(&key, turn_count, Attention::SnoozeUntil(until))
+        .map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -53,7 +73,11 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_snapshot])
+        .invoke_handler(tauri::generate_handler![
+            get_snapshot,
+            mark_seen,
+            snooze_turn
+        ])
         .run(tauri::generate_context!())
         .expect("error while running ZonDock");
 }

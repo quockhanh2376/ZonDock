@@ -14,4 +14,5 @@ tauri-build = { version = "2", features = [] }
 hub-core.workspace = true
 hub-api.workspace = true
 tokio.workspace = true
+chrono.workspace = true
 tauri = { version = "2", features = [] }
