@@ -4703,6 +4703,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-window-state",
  "tokio",
+ "zondock-ctl",
 ]
 
 [[package]]
@@ -4712,6 +4713,7 @@ dependencies = [
  "chrono",
  "hub-api",
  "hub-core",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

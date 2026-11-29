@@ -13,6 +13,7 @@ use tauri::{
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_window_state::StateFlags;
 use tokio::sync::broadcast::error::RecvError;
+use zondock_ctl::{agents::AGENTS, install};
 
 #[tauri::command]
 fn get_snapshot(hub: State<'_, Arc<Hub>>) -> Result<Snapshot, String> {
@@ -36,6 +37,44 @@ fn snooze_turn(
     let until = Utc::now() + Duration::minutes(minutes.into());
     hub.set_attention(&key, turn_count, Attention::SnoozeUntil(until))
         .map_err(|e| e.to_string())
+}
+
+/// The zondock-ctl shipped next to this app (installer sidecar, or the same cargo target dir).
+fn bundled_ctl() -> Result<std::path::PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let name = if cfg!(windows) {
+        "zondock-ctl.exe"
+    } else {
+        "zondock-ctl"
+    };
+    let ctl = exe.with_file_name(name);
+    if ctl.is_file() {
+        Ok(ctl)
+    } else {
+        Err(format!("{} not found; reinstall ZonDock", ctl.display()))
+    }
+}
+
+/// Hook status per agent for the Integrations screen (spec §10).
+#[tauri::command]
+fn integrations() -> Result<Vec<install::HookStatus>, String> {
+    AGENTS
+        .iter()
+        .map(|agent| install::status(agent).map_err(|e| e.to_string()))
+        .collect()
+}
+
+#[tauri::command]
+fn set_integration(agent: String, enabled: bool) -> Result<(), String> {
+    if !AGENTS.contains(&agent.as_str()) {
+        return Err(format!("unknown agent {agent}"));
+    }
+    let result = if enabled {
+        install::install(&agent, &bundled_ctl()?)
+    } else {
+        install::uninstall(&agent)
+    };
+    result.map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Shows the widget, or hides it when it is already showing (tray click).
@@ -162,7 +201,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             mark_seen,
-            snooze_turn
+            snooze_turn,
+            integrations,
+            set_integration
         ])
         .run(tauri::generate_context!())
         .expect("error while running ZonDock");

@@ -4,15 +4,11 @@
 //! - `hooks install|uninstall --agent <a>`: register that hook with the agent
 //! - `doctor`: check config, hub, token, installed hooks and the resend queue
 
-mod agents;
-mod deliver;
-mod doctor;
-mod install;
-
 use chrono::Utc;
 use hub_core::{config, Event, Scope, Source, SCHEMA_VERSION};
 use serde_json::Value;
 use std::io::Read;
+use zondock_ctl::{agents, deliver, doctor, install};
 
 const USAGE: &str = "usage:
   zondock-ctl hook --agent <claude-code|codex|kiro>
@@ -82,19 +78,13 @@ fn hook(agent: &str) {
 }
 
 fn hooks(action: &str, agent: &str) -> i32 {
-    let target = install::target(agent).expect("known agent");
-    let result = match (action, &target) {
-        ("install", install::Target::Merge { path, events }) => install::hook_command(agent)
-            .and_then(|cmd| install::install_merge(path, events, agent, &cmd)),
-        ("install", install::Target::Own { path, triggers }) => {
-            install::hook_command(agent).and_then(|cmd| install::install_own(path, triggers, &cmd))
-        }
-        (_, install::Target::Merge { path, .. }) => install::uninstall_merge(path, agent),
-        (_, install::Target::Own { path, .. }) => install::uninstall_own(path),
+    let result = if action == "install" {
+        std::env::current_exe().and_then(|ctl| install::install(agent, &ctl))
+    } else {
+        install::uninstall(agent)
     };
-    let (install::Target::Merge { path, .. } | install::Target::Own { path, .. }) = &target;
     match result {
-        Ok(()) => {
+        Ok(path) => {
             println!("{action}ed ZonDock hooks for {agent} in {}", path.display());
             if action == "install" && agent == "codex" {
                 println!("Codex runs new hooks only after you trust them: open Codex and approve the ZonDock hooks.");

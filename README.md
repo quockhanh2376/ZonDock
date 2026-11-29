@@ -47,6 +47,8 @@ Lần chạy đầu, hub tạo `config.json` (cổng, token, hostId) trong `%APP
 
 ## Nối agent
 
+Cách dễ nhất: mở widget → bấm biểu tượng bánh răng → **Integrations** → **Cài** cho từng agent. Widget dùng `zondock-ctl.exe` nằm cạnh app. Hoặc dùng dòng lệnh:
+
 ```bash
 zondock-ctl hooks install --agent claude-code
 zondock-ctl hooks install --agent codex
