@@ -11,8 +11,8 @@ use std::io::Read;
 use zondock_ctl::{agents, deliver, doctor, install};
 
 const USAGE: &str = "usage:
-  zondock-ctl hook --agent <claude-code|codex|kiro>
-  zondock-ctl hooks install|uninstall --agent <claude-code|codex|kiro>
+  zondock-ctl hook --agent <claude-code|codex|kiro|antigravity> [--event <name>]
+  zondock-ctl hooks install|uninstall --agent <claude-code|codex|kiro|antigravity>
   zondock-ctl doctor";
 
 fn main() {
@@ -21,7 +21,11 @@ fn main() {
     let known = |a: &str| agents::AGENTS.contains(&a);
     let code = match args.as_slice() {
         ["hook", "--agent", agent] if known(agent) => {
-            hook(agent);
+            hook(agent, None);
+            0
+        }
+        ["hook", "--agent", agent, "--event", event] if known(agent) => {
+            hook(agent, Some(event));
             0
         }
         ["hooks", action @ ("install" | "uninstall"), "--agent", agent] if known(agent) => {
@@ -38,7 +42,11 @@ fn main() {
 }
 
 /// Never fails or slows the agent: hub down, no config or an odd payload all exit 0 silently.
-fn hook(agent: &str) {
+fn hook(agent: &str, hook_event: Option<&str>) {
+    // Agents that parse stdout get their reply first, whatever happens to the hub afterwards.
+    if let Some(reply) = agents::stdout_reply(agent, hook_event) {
+        println!("{reply}");
+    }
     let mut input = String::new();
     if std::io::stdin()
         .take(1 << 20)
@@ -50,7 +58,7 @@ fn hook(agent: &str) {
     let Ok(payload) = serde_json::from_str::<Value>(&input) else {
         return;
     };
-    let Some(mapped) = agents::map(agent, &payload) else {
+    let Some(mapped) = agents::map(agent, hook_event, &payload) else {
         return;
     };
     let Ok(cfg) = config::load() else { return };
@@ -68,7 +76,7 @@ fn hook(agent: &str) {
         turn_id: mapped.turn_id,
         status: Some(mapped.status),
         event_kind: None,
-        project_name: payload["cwd"].as_str().and_then(project_name),
+        project_name: agents::working_dir(&payload).and_then(project_name),
         message: None,
         // Only when the user just acted here; later events may fire while another window is in front.
         window_hint: mapped
