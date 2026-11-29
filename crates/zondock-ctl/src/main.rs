@@ -1,29 +1,48 @@
-//! `zondock-ctl hook --agent claude-code`: reads the agent's hook payload on stdin and posts a v1 event.
+//! zondock-ctl: the bridge between coding agents and the ZonDock hub.
+//!
+//! - `hook --agent <a>`: read the agent's hook payload on stdin, post a v1 event
+//! - `hooks install|uninstall --agent <a>`: register that hook with the agent
+//! - `doctor`: check config, hub, token, installed hooks and the resend queue
+
+mod agents;
+mod deliver;
+mod doctor;
+mod install;
 
 use chrono::Utc;
-use hub_core::{config, Event, Scope, Source, Status, SCHEMA_VERSION};
+use hub_core::{config, Event, Scope, Source, SCHEMA_VERSION};
 use serde_json::Value;
-use std::{io::Read, time::Duration};
+use std::io::Read;
+
+const USAGE: &str = "usage:
+  zondock-ctl hook --agent <claude-code|codex|kiro>
+  zondock-ctl hooks install|uninstall --agent <claude-code|codex|kiro>
+  zondock-ctl doctor";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
-        ["hook", "--agent", "claude-code"] => hook("claude-code", claude_code),
-        _ => {
-            eprintln!("usage: zondock-ctl hook --agent claude-code");
-            // Exit 1, not 2: Claude Code treats a hook's exit 2 as "block this action".
-            std::process::exit(1);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let known = |a: &str| agents::AGENTS.contains(&a);
+    let code = match args.as_slice() {
+        ["hook", "--agent", agent] if known(agent) => {
+            hook(agent);
+            0
         }
-    }
+        ["hooks", action @ ("install" | "uninstall"), "--agent", agent] if known(agent) => {
+            hooks(action, agent)
+        }
+        ["doctor"] => doctor::run(),
+        _ => {
+            eprintln!("{USAGE}");
+            // Not 1 or 2: Kiro reads exit 1 from a Stop hook as "keep working", Claude Code reads 2 as "block".
+            64
+        }
+    };
+    std::process::exit(code);
 }
 
 /// Never fails or slows the agent: hub down, no config or an odd payload all exit 0 silently.
-fn hook(agent: &str, map: fn(&Value) -> Option<(String, Status)>) {
+fn hook(agent: &str) {
     let mut input = String::new();
     if std::io::stdin()
         .take(1 << 20)
@@ -35,7 +54,7 @@ fn hook(agent: &str, map: fn(&Value) -> Option<(String, Status)>) {
     let Ok(payload) = serde_json::from_str::<Value>(&input) else {
         return;
     };
-    let Some((session_id, status)) = map(&payload) else {
+    let Some(mapped) = agents::map(agent, &payload) else {
         return;
     };
     let Ok(cfg) = config::load() else { return };
@@ -45,13 +64,13 @@ fn hook(agent: &str, map: fn(&Value) -> Option<(String, Status)>) {
     let event = Event {
         schema_version: SCHEMA_VERSION,
         event_id,
-        host_id: cfg.host_id,
+        host_id: cfg.host_id.clone(),
         agent_type: agent.into(),
         scope: Scope::Session,
         source: Source::Hook,
-        session_id: Some(session_id),
-        turn_id: None,
-        status: Some(status),
+        session_id: Some(mapped.session_id),
+        turn_id: mapped.turn_id,
+        status: Some(mapped.status),
         event_kind: None,
         project_name: payload["cwd"].as_str().and_then(project_name),
         message: None,
@@ -59,14 +78,34 @@ fn hook(agent: &str, map: fn(&Value) -> Option<(String, Status)>) {
         source_sequence: None,
         timestamp: Utc::now(),
     };
-    // shortcut: no retry spool; an event sent while the hub is down is dropped. Add the 24 h retry (spec §9) in W3.
-    let _ = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_millis(300))
-        .timeout(Duration::from_millis(1500))
-        .build()
-        .post(&format!("http://127.0.0.1:{}/v1/events", cfg.port))
-        .set("Authorization", &format!("Bearer {}", cfg.token))
-        .send_json(&event);
+    deliver::deliver(&cfg, &config::dir(), event);
+}
+
+fn hooks(action: &str, agent: &str) -> i32 {
+    let target = install::target(agent).expect("known agent");
+    let result = match (action, &target) {
+        ("install", install::Target::Merge { path, events }) => install::hook_command(agent)
+            .and_then(|cmd| install::install_merge(path, events, agent, &cmd)),
+        ("install", install::Target::Own { path, triggers }) => {
+            install::hook_command(agent).and_then(|cmd| install::install_own(path, triggers, &cmd))
+        }
+        (_, install::Target::Merge { path, .. }) => install::uninstall_merge(path, agent),
+        (_, install::Target::Own { path, .. }) => install::uninstall_own(path),
+    };
+    let (install::Target::Merge { path, .. } | install::Target::Own { path, .. }) = &target;
+    match result {
+        Ok(()) => {
+            println!("{action}ed ZonDock hooks for {agent} in {}", path.display());
+            if action == "install" && agent == "codex" {
+                println!("Codex runs new hooks only after you trust them: open Codex and approve the ZonDock hooks.");
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("zondock-ctl: {e}");
+            1
+        }
+    }
 }
 
 /// Last path segment of the working directory, for both `C:\a\b` and `/a/b`.
@@ -78,76 +117,9 @@ fn project_name(cwd: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// Claude Code hook payload -> (sessionId, status). None for events that change no state.
-fn claude_code(p: &Value) -> Option<(String, Status)> {
-    let session = p["session_id"]
-        .as_str()
-        .filter(|s| !s.is_empty())?
-        .to_owned();
-    let permission_notice = p["notification_type"] == "permission_prompt"
-        || (p.get("notification_type").is_none()
-            && p["message"]
-                .as_str()
-                .is_some_and(|m| m.contains("permission")));
-    let status = match p["hook_event_name"].as_str()? {
-        "SessionStart" | "SessionEnd" => Status::Idle,
-        "UserPromptSubmit" | "PostToolUse" => Status::Running,
-        "PermissionRequest" => Status::WaitingPermission,
-        "Notification" if permission_notice => Status::WaitingPermission,
-        "Stop" => Status::Completed,
-        "StopFailure" => Status::Error,
-        // SubagentStop must not end the parent turn; the rest carry no state.
-        _ => return None,
-    };
-    Some((session, status))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    fn map(event: &str, extra: Value) -> Option<Status> {
-        let mut p = json!({"session_id": "s1", "hook_event_name": event, "cwd": "/w/ZonEndpoint"});
-        p.as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
-        claude_code(&p).map(|(_, s)| s)
-    }
-
-    #[test]
-    fn maps_claude_code_events() {
-        assert_eq!(map("UserPromptSubmit", json!({})), Some(Status::Running));
-        assert_eq!(
-            map("PermissionRequest", json!({})),
-            Some(Status::WaitingPermission)
-        );
-        assert_eq!(
-            map(
-                "Notification",
-                json!({"notification_type": "permission_prompt"})
-            ),
-            Some(Status::WaitingPermission)
-        );
-        assert_eq!(
-            map(
-                "Notification",
-                json!({"message": "Claude needs your permission to use Bash"})
-            ),
-            Some(Status::WaitingPermission)
-        );
-        assert_eq!(
-            map(
-                "Notification",
-                json!({"notification_type": "idle_prompt", "message": "permission"})
-            ),
-            None
-        );
-        assert_eq!(map("PostToolUse", json!({})), Some(Status::Running));
-        assert_eq!(map("Stop", json!({})), Some(Status::Completed));
-        assert_eq!(map("SubagentStop", json!({})), None);
-        assert_eq!(claude_code(&json!({"hook_event_name": "Stop"})), None);
-    }
 
     #[test]
     fn project_name_handles_both_separators() {

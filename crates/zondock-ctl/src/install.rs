@@ -1,0 +1,355 @@
+//! `hooks install|uninstall`: register `zondock-ctl hook` with each agent, touching only ZonDock's entries.
+
+use serde_json::{json, Map, Value};
+use std::{
+    env, fs,
+    io::{self, ErrorKind},
+    path::{Path, PathBuf},
+};
+
+const CLAUDE_EVENTS: &[&str] = &[
+    "SessionStart",
+    "UserPromptSubmit",
+    "PermissionRequest",
+    "Notification",
+    "PostToolUse",
+    "Stop",
+    "StopFailure",
+    "SessionEnd",
+];
+const CODEX_EVENTS: &[&str] = &[
+    "SessionStart",
+    "UserPromptSubmit",
+    "PermissionRequest",
+    "PostToolUse",
+    "Stop",
+    "SessionEnd",
+];
+const KIRO_TRIGGERS: &[&str] = CODEX_EVENTS;
+const TIMEOUT_SECS: u64 = 5;
+
+/// Where an agent reads hooks from.
+pub enum Target {
+    /// A shared settings file, `{"hooks": {"<Event>": [{"hooks": [handler]}]}}` (Claude Code, Codex).
+    Merge {
+        path: PathBuf,
+        events: &'static [&'static str],
+    },
+    /// A hook file ZonDock owns outright (Kiro CLI V3 `~/.kiro/hooks/*.json`).
+    Own {
+        path: PathBuf,
+        triggers: &'static [&'static str],
+    },
+}
+
+fn home() -> PathBuf {
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    env::var_os(var).map(PathBuf::from).unwrap_or_default()
+}
+
+pub fn target(agent: &str) -> Option<Target> {
+    let dir = |var: &str, default: &str| {
+        env::var_os(var)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home().join(default))
+    };
+    Some(match agent {
+        "claude-code" => Target::Merge {
+            path: dir("CLAUDE_CONFIG_DIR", ".claude").join("settings.json"),
+            events: CLAUDE_EVENTS,
+        },
+        "codex" => Target::Merge {
+            path: dir("CODEX_HOME", ".codex").join("hooks.json"),
+            events: CODEX_EVENTS,
+        },
+        "kiro" => Target::Own {
+            path: home().join(".kiro").join("hooks").join("zondock.json"),
+            triggers: KIRO_TRIGGERS,
+        },
+        _ => return None,
+    })
+}
+
+/// The hook command for this binary. Forward slashes and quotes survive bash, PowerShell and cmd alike.
+pub fn hook_command(agent: &str) -> io::Result<String> {
+    let exe = env::current_exe()?.to_string_lossy().replace('\\', "/");
+    Ok(format!("\"{exe}\" hook --agent {agent}"))
+}
+
+fn is_ours(handler: &Value, agent: &str) -> bool {
+    handler
+        .get("command")
+        .and_then(Value::as_str)
+        .is_some_and(|c| c.contains("zondock-ctl") && c.contains(&format!("hook --agent {agent}")))
+}
+
+fn invalid(path: &Path, why: &str) -> io::Error {
+    io::Error::new(
+        ErrorKind::InvalidData,
+        format!("{}: {why}; left unchanged", path.display()),
+    )
+}
+
+fn read_json(path: &Path) -> io::Result<Option<Value>> {
+    match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|_| invalid(path, "not valid JSON")),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Write via a temp file and rename, so an agent never reads a half-written config.
+fn write_atomic(path: &Path, value: &Value) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("zondock-tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(value)? + "\n")?;
+    fs::rename(&tmp, path)
+}
+
+fn hooks_map<'a>(path: &Path, root: &'a mut Value) -> io::Result<&'a mut Map<String, Value>> {
+    root.as_object_mut()
+        .ok_or_else(|| invalid(path, "top level is not an object"))?
+        .entry("hooks")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| invalid(path, "\"hooks\" is not an object"))
+}
+
+/// Drops ZonDock handlers for `agent`, and any group or event list that held only them.
+fn remove_ours(hooks: &mut Map<String, Value>, agent: &str) {
+    hooks.retain(|_, groups| {
+        let Some(groups) = groups.as_array_mut() else {
+            return true;
+        };
+        let before = groups.len();
+        groups.retain_mut(|group| {
+            let Some(handlers) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
+                return true;
+            };
+            let had = handlers.len();
+            handlers.retain(|h| !is_ours(h, agent));
+            !(handlers.is_empty() && had > 0)
+        });
+        !(groups.is_empty() && before > 0)
+    });
+}
+
+pub fn install_merge(path: &Path, events: &[&str], agent: &str, command: &str) -> io::Result<()> {
+    let existing = read_json(path)?;
+    let mut root = existing.clone().unwrap_or_else(|| json!({}));
+    let hooks = hooks_map(path, &mut root)?;
+    remove_ours(hooks, agent);
+    for event in events {
+        let groups = hooks.entry(*event).or_insert_with(|| json!([]));
+        let groups = groups
+            .as_array_mut()
+            .ok_or_else(|| invalid(path, "an event entry is not a list"))?;
+        groups.push(json!({ "hooks": [{ "type": "command", "command": command, "timeout": TIMEOUT_SECS }] }));
+    }
+    if let Some(original) = existing {
+        fs::write(
+            path.with_extension("json.zondock-bak"),
+            serde_json::to_string_pretty(&original)? + "\n",
+        )?;
+    }
+    write_atomic(path, &root)
+}
+
+pub fn uninstall_merge(path: &Path, agent: &str) -> io::Result<()> {
+    let Some(mut root) = read_json(path)? else {
+        return Ok(());
+    };
+    let before = root.clone();
+    remove_ours(hooks_map(path, &mut root)?, agent);
+    if root
+        .get("hooks")
+        .and_then(Value::as_object)
+        .is_some_and(Map::is_empty)
+        && before
+            .get("hooks")
+            .and_then(Value::as_object)
+            .is_some_and(|h| !h.is_empty())
+    {
+        root.as_object_mut()
+            .expect("checked by hooks_map")
+            .remove("hooks");
+    }
+    if root != before {
+        write_atomic(path, &root)?;
+    }
+    Ok(())
+}
+
+pub fn install_own(path: &Path, triggers: &[&str], command: &str) -> io::Result<()> {
+    let hooks: Vec<Value> = triggers
+        .iter()
+        .map(|t| json!({ "name": format!("zondock-{t}"), "trigger": t,
+                         "action": { "type": "command", "command": command }, "timeout": TIMEOUT_SECS }))
+        .collect();
+    write_atomic(
+        path,
+        &json!({ "version": "v1", "description": "ZonDock: report session state to the widget", "hooks": hooks }),
+    )
+}
+
+pub fn uninstall_own(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// How many events have a ZonDock handler for `agent` (doctor).
+pub fn installed_events(target: &Target, agent: &str) -> io::Result<usize> {
+    let (Target::Merge { path, .. } | Target::Own { path, .. }) = target;
+    let list = read_json(path)?.and_then(|r| r.get("hooks").cloned());
+    Ok(match (target, list) {
+        (Target::Merge { .. }, Some(Value::Object(events))) => events
+            .values()
+            .filter(|groups| {
+                groups.as_array().into_iter().flatten().any(|g| {
+                    g.get("hooks")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .any(|h| is_ours(h, agent))
+                })
+            })
+            .count(),
+        (Target::Own { .. }, Some(Value::Array(hooks))) => hooks
+            .iter()
+            .filter(|h| h.get("action").is_some_and(|a| is_ours(a, agent)))
+            .count(),
+        _ => 0,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CMD: &str = "\"C:/Program Files/ZonDock/zondock-ctl.exe\" hook --agent claude-code";
+
+    fn user_settings() -> Value {
+        json!({
+            "model": "opus",
+            "hooks": {
+                "Stop": [{ "hooks": [{ "type": "command", "command": "notify-send done" }] }],
+                "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "guard.sh" }] }]
+            }
+        })
+    }
+
+    fn read(path: &Path) -> Value {
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn install_twice_keeps_one_entry_and_user_hooks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, user_settings().to_string()).unwrap();
+        install_merge(&path, CLAUDE_EVENTS, "claude-code", CMD).unwrap();
+        install_merge(&path, CLAUDE_EVENTS, "claude-code", CMD).unwrap();
+
+        let settings = read(&path);
+        assert_eq!(settings["model"], "opus");
+        assert_eq!(
+            settings["hooks"]["PreToolUse"],
+            user_settings()["hooks"]["PreToolUse"]
+        );
+        let stop = settings["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 2, "user's Stop hook plus ours");
+        assert_eq!(stop[0]["hooks"][0]["command"], "notify-send done");
+        assert_eq!(stop[1]["hooks"][0]["command"], CMD);
+        let target = Target::Merge {
+            path: path.clone(),
+            events: CLAUDE_EVENTS,
+        };
+        assert_eq!(
+            installed_events(&target, "claude-code").unwrap(),
+            CLAUDE_EVENTS.len()
+        );
+        assert_eq!(installed_events(&target, "codex").unwrap(), 0);
+        // The backup is the file as it was before the last install.
+        assert_eq!(
+            installed_events(
+                &Target::Merge {
+                    path: path.with_extension("json.zondock-bak"),
+                    events: CLAUDE_EVENTS
+                },
+                "claude-code"
+            )
+            .unwrap(),
+            CLAUDE_EVENTS.len()
+        );
+    }
+
+    #[test]
+    fn uninstall_restores_the_users_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, user_settings().to_string()).unwrap();
+        install_merge(&path, CLAUDE_EVENTS, "claude-code", CMD).unwrap();
+        uninstall_merge(&path, "claude-code").unwrap();
+        assert_eq!(read(&path), user_settings());
+
+        let fresh = dir.path().join("fresh.json");
+        install_merge(
+            &fresh,
+            CODEX_EVENTS,
+            "codex",
+            "zondock-ctl hook --agent codex",
+        )
+        .unwrap();
+        uninstall_merge(&fresh, "codex").unwrap();
+        assert_eq!(read(&fresh), json!({}));
+        uninstall_merge(&dir.path().join("missing.json"), "codex").unwrap();
+    }
+
+    #[test]
+    fn broken_json_is_left_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, "{ \"hooks\": ").unwrap();
+        let err = install_merge(&path, CLAUDE_EVENTS, "claude-code", CMD).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ \"hooks\": ");
+        fs::write(&path, "[]").unwrap();
+        assert!(install_merge(&path, CLAUDE_EVENTS, "claude-code", CMD).is_err());
+    }
+
+    #[test]
+    fn kiro_gets_its_own_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".kiro/hooks/zondock.json");
+        let command = "\"/opt/zon dock/zondock-ctl\" hook --agent kiro";
+        install_own(&path, KIRO_TRIGGERS, command).unwrap();
+        let file = read(&path);
+        assert_eq!(file["version"], "v1");
+        assert_eq!(file["hooks"][4]["trigger"], "Stop");
+        assert_eq!(file["hooks"][4]["action"]["command"], command);
+        let target = Target::Own {
+            path: path.clone(),
+            triggers: KIRO_TRIGGERS,
+        };
+        assert_eq!(
+            installed_events(&target, "kiro").unwrap(),
+            KIRO_TRIGGERS.len()
+        );
+        uninstall_own(&path).unwrap();
+        uninstall_own(&path).unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn hook_command_is_quoted() {
+        let cmd = hook_command("codex").unwrap();
+        assert!(cmd.starts_with('"') && cmd.ends_with("\" hook --agent codex"));
+        assert!(!cmd.contains('\\'));
+    }
+}
