@@ -244,3 +244,49 @@ fn usage_errors_avoid_exit_codes_agents_act_on() {
         Some(64)
     );
 }
+
+#[test]
+fn antigravity_reads_the_event_from_the_command_line_and_always_answers_on_stdout() {
+    let port = start_hub();
+    let home = tempfile::tempdir().unwrap();
+    write_config(home.path(), port);
+    let payload = json!({"conversationId": "ag-1", "workspacePaths": ["/w/proj"], "modelName": "gemini",
+        "terminationReason": "model_stop", "error": "", "fullyIdle": true});
+    let run = |event: &str| {
+        ctl(
+            home.path(),
+            &["hook", "--agent", "antigravity", "--event", event],
+            &payload.to_string(),
+        )
+    };
+    assert_eq!(
+        String::from_utf8_lossy(&run("PreInvocation").stdout).trim(),
+        "{}"
+    );
+    let stop = run("Stop");
+    assert!(stop.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&stop.stdout).trim(),
+        r#"{"decision":"stop"}"#
+    );
+    let s = sessions(port)
+        .into_iter()
+        .find(|s| s["agentType"] == "antigravity")
+        .unwrap();
+    assert_eq!(
+        (&s["status"], &s["projectName"]),
+        (&json!("completed"), &json!("proj"))
+    );
+
+    // Hub down: the reply still goes out, so Antigravity is never left waiting or pushed to continue.
+    let offline = tempfile::tempdir().unwrap();
+    let out = ctl(
+        offline.path(),
+        &["hook", "--agent", "antigravity", "--event", "Stop"],
+        "{}",
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        r#"{"decision":"stop"}"#
+    );
+}

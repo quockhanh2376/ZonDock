@@ -18,6 +18,7 @@ export const AGENT_NAMES: Record<string, string> = {
   codex: "Codex CLI",
   kiro: "Kiro CLI",
   "claude-desktop": "Claude Desktop",
+  antigravity: "Antigravity CLI",
 };
 
 const FOCUS_FAILED: Record<string, string> = {
