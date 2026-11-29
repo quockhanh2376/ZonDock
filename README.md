@@ -25,6 +25,8 @@ Widget (cần Rust, Node 22 và WebView2 trên Windows):
 npm run tauri dev
 ```
 
+Đóng cửa sổ widget chỉ ẩn nó xuống khay hệ thống (tray); hub vẫn chạy để hook không mất sự kiện. Bấm icon ở tray để hiện/ẩn, chuột phải → **Thoát ZonDock** để tắt hẳn. Vị trí và kích thước cửa sổ được nhớ giữa các lần mở.
+
 Hub chạy riêng, không giao diện (đừng chạy cùng lúc với widget vì cùng cổng 4789):
 
 ```bash

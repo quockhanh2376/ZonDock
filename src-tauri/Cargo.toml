@@ -15,4 +15,5 @@ hub-core.workspace = true
 hub-api.workspace = true
 tokio.workspace = true
 chrono.workspace = true
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-window-state = "2"
