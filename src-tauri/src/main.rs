@@ -5,7 +5,12 @@ use chrono::{Duration, Utc};
 use hub_api::Hub;
 use hub_core::{config, Attention, SessionKey, Snapshot, Store};
 use std::sync::Arc;
-use tauri::{Emitter, Manager, State};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, State, WindowEvent,
+};
+use tauri_plugin_window_state::StateFlags;
 use tokio::sync::broadcast::error::RecvError;
 
 #[tauri::command]
@@ -32,8 +37,35 @@ fn snooze_turn(
         .map_err(|e| e.to_string())
 }
 
+/// Shows the widget, or hides it when it is already showing (tray click).
+fn toggle_widget(app: &AppHandle, force_show: bool) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if !force_show && window.is_visible().unwrap_or(false) {
+        let _ = window.hide();
+    } else {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 fn main() {
     tauri::Builder::default()
+        // Remember where the widget sat; visibility is ours (tray), not restored.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION)
+                .build(),
+        )
+        // Closing the widget keeps the hub running so hooks still land; Quit is in the tray menu.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .setup(|app| {
             let cfg = config::load_or_create()?;
             let store = Store::open(&config::dir().join("zondock.db"))?;
@@ -47,6 +79,33 @@ fn main() {
             listener.set_nonblocking(true)?;
             let hub = Hub::new(store, cfg.token, cfg.port);
             app.manage(hub.clone());
+
+            let show = MenuItem::with_id(app, "show", "Hiện ZonDock", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Thoát ZonDock", true, None::<&str>)?;
+            let mut tray = TrayIconBuilder::with_id("zondock")
+                .tooltip("ZonDock")
+                .menu(&Menu::with_items(app, &[&show, &quit])?)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => toggle_widget(app, true),
+                    // Exiting stops the hub and frees the port (spec §10).
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        toggle_widget(tray.app_handle(), false);
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
 
             let mut changes = hub.subscribe();
             let handle = app.handle().clone();
