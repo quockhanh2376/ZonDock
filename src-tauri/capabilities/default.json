@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Main widget: read the hub snapshot and listen for hub_changed.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

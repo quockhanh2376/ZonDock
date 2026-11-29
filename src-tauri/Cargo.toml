@@ -1,0 +1,17 @@
+[package]
+name = "zondock-app"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "zondock"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+hub-core.workspace = true
+hub-api.workspace = true
+tokio.workspace = true
+tauri = { version = "2", features = [] }

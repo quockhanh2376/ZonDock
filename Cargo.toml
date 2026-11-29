@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/hub-core", "crates/hub-api", "crates/zondock-ctl"]
+members = ["crates/hub-core", "crates/hub-api", "crates/zondock-ctl", "src-tauri"]
+# The Tauri app needs WebView system libraries; CI builds it on Windows (`-p zondock-app`).
+default-members = ["crates/hub-core", "crates/hub-api", "crates/zondock-ctl"]
 
 [workspace.package]
 version = "0.1.0"
