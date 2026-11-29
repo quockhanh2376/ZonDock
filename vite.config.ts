@@ -6,5 +6,10 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
-  server: { port: 5173, strictPort: true },
+  server: {
+    port: 5173,
+    strictPort: true,
+    // Rust build output is locked while cargo writes it (EBUSY on Windows) and is not frontend code.
+    watch: { ignored: ["**/target/**", "**/src-tauri/**", "**/crates/**"] },
+  },
 });
