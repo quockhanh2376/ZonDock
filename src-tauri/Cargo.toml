@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 hub-core.workspace = true
 hub-api.workspace = true
+hub-os.workspace = true
 zondock-ctl.workspace = true
 tokio.workspace = true
 chrono.workspace = true

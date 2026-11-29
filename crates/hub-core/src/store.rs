@@ -727,6 +727,25 @@ mod tests {
     }
 
     #[test]
+    fn window_seen_at_the_prompt_survives_later_events() {
+        let mut store = Store::open_in_memory().unwrap();
+        let hint = WindowHint {
+            app: "WindowsTerminal.exe".into(),
+            title: Some("api".into()),
+            pane_id: None,
+            window_id: Some("1234".into()),
+        };
+        store
+            .ingest(&Event {
+                window_hint: Some(hint.clone()),
+                ..event("a", Status::Running, 1)
+            })
+            .unwrap();
+        store.ingest(&event("b", Status::Completed, 2)).unwrap();
+        assert_eq!(only_session(&mut store).window_hint, Some(hint));
+    }
+
+    #[test]
     fn changes_replay_and_restart_marks_needs_verify() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("zd.db");

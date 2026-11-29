@@ -13,6 +13,8 @@ export interface Session {
   projectName: string | null;
   unseen: boolean;
   snoozedUntil: string | null;
+  /** Window seen when the prompt was sent; windowId set when it can be brought forward. */
+  windowHint: { app: string; title?: string; windowId?: string } | null;
   needsVerify: boolean;
   updatedAt: string;
   revision: number;

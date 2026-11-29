@@ -39,6 +39,30 @@ fn snooze_turn(
         .map_err(|e| e.to_string())
 }
 
+/// Brings the session's window forward (spec §9 focus_session): "window", "unavailable",
+/// "denied" or "unsupported". Only ever runs on a user click.
+#[tauri::command]
+fn focus_session(hub: State<'_, Arc<Hub>>, key: SessionKey) -> Result<String, String> {
+    let snapshot = hub.snapshot().map_err(|e| e.to_string())?;
+    let hint = snapshot
+        .sessions
+        .into_iter()
+        .find(|s| {
+            s.host_id == key.host_id
+                && s.agent_type == key.agent_type
+                && s.session_id == key.session_id
+        })
+        .and_then(|s| s.window_hint);
+    let focus = match hint {
+        Some(h) => match &h.window_id {
+            Some(id) => hub_os::focus_window(id, &h.app),
+            None => hub_os::Focus::Unavailable,
+        },
+        None => hub_os::Focus::Unavailable,
+    };
+    Ok(focus.as_str().into())
+}
+
 /// The zondock-ctl shipped next to this app (installer sidecar, or the same cargo target dir).
 fn bundled_ctl() -> Result<std::path::PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -203,7 +227,8 @@ fn main() {
             mark_seen,
             snooze_turn,
             integrations,
-            set_integration
+            set_integration,
+            focus_session
         ])
         .run(tauri::generate_context!())
         .expect("error while running ZonDock");

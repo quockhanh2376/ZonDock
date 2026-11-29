@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/hub-core", "crates/hub-api", "crates/zondock-ctl", "src-tauri"]
+members = ["crates/hub-core", "crates/hub-api", "crates/hub-os", "crates/zondock-ctl", "src-tauri"]
 # The Tauri app needs WebView system libraries; CI builds it on Windows (`-p zondock-app`).
-default-members = ["crates/hub-core", "crates/hub-api", "crates/zondock-ctl"]
+default-members = ["crates/hub-core", "crates/hub-api", "crates/hub-os", "crates/zondock-ctl"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ edition = "2021"
 hub-core = { path = "crates/hub-core" }
 hub-api = { path = "crates/hub-api" }
 zondock-ctl = { path = "crates/zondock-ctl" }
+hub-os = { path = "crates/hub-os" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 chrono = { version = "0.4", default-features = false, features = ["serde", "clock", "std"] }

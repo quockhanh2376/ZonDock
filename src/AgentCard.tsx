@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { BellOff, CircleCheck, CircleX, LoaderCircle, Moon, ShieldAlert, type LucideIcon } from "lucide-react";
 import { needsLook, type Session, type Status } from "./sessions.ts";
 import type { AgentActions } from "./useAgents.ts";
@@ -19,20 +20,42 @@ export const AGENT_NAMES: Record<string, string> = {
   "claude-desktop": "Claude Desktop",
 };
 
+const FOCUS_FAILED: Record<string, string> = {
+  unavailable: "Cửa sổ đã đóng",
+  denied: "Windows chặn đưa cửa sổ lên",
+  unsupported: "Chưa hỗ trợ trên hệ điều hành này",
+};
+
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 export function AgentCard({ session, now, actions }: { session: Session; now: Date; actions: AgentActions }) {
   const { label, icon: Icon, tone } = STATUS[session.status];
   const due = needsLook(session, now);
   const snoozed = session.unseen && !due;
+  const app = session.windowHint?.windowId ? session.windowHint.app.replace(/\.exe$/i, "") : null;
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  // Clicking a card opens the agent's window (spec §3 focus, user click only) and clears "Mới".
+  const open = async () => {
+    if (session.unseen) actions.markSeen(session);
+    if (app) {
+      const result = await actions.focus(session);
+      if (result !== "window") setNotice(FOCUS_FAILED[result] ?? FOCUS_FAILED.unavailable);
+    }
+  };
+  const hint = [app && `Mở cửa sổ ${app}`, session.unseen && "đánh dấu đã xem"].filter(Boolean).join(", ");
   return (
     <li className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-white pr-2 dark:border-zinc-700 dark:bg-zinc-800">
-      {/* Opening a finished turn clears its "Mới" flag (spec §9 mark_seen). */}
       <button
         type="button"
-        disabled={!session.unseen}
-        onClick={() => actions.markSeen(session)}
-        title={session.unseen ? "Đánh dấu đã xem" : undefined}
+        disabled={!hint}
+        onClick={() => void open()}
+        title={hint || undefined}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2 text-left enabled:cursor-pointer enabled:hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-sky-500 dark:enabled:hover:bg-zinc-700/50"
       >
       <Icon
@@ -49,6 +72,11 @@ export function AgentCard({ session, now, actions }: { session: Session; now: Da
           {session.needsVerify && " · chưa xác minh"}
           {snoozed && session.snoozedUntil && ` · nhắc lúc ${clock(session.snoozedUntil)}`}
         </p>
+        {notice && (
+          <p role="status" className="truncate text-xs text-amber-600 dark:text-amber-400">
+            {notice}
+          </p>
+        )}
       </div>
       <div className="text-right text-xs">
         <p className={`font-medium ${tone}`}>{label}</p>

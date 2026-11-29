@@ -5,7 +5,7 @@
 //! - `doctor`: check config, hub, token, installed hooks and the resend queue
 
 use chrono::Utc;
-use hub_core::{config, Event, Scope, Source, SCHEMA_VERSION};
+use hub_core::{config, Event, Scope, Source, WindowHint, SCHEMA_VERSION};
 use serde_json::Value;
 use std::io::Read;
 use zondock_ctl::{agents, deliver, doctor, install};
@@ -70,7 +70,17 @@ fn hook(agent: &str) {
         event_kind: None,
         project_name: payload["cwd"].as_str().and_then(project_name),
         message: None,
-        window_hint: None,
+        // Only when the user just acted here; later events may fire while another window is in front.
+        window_hint: mapped
+            .user_present
+            .then(hub_os::foreground_window)
+            .flatten()
+            .map(|w| WindowHint {
+                app: w.app,
+                title: Some(w.title),
+                pane_id: None,
+                window_id: Some(w.id),
+            }),
         source_sequence: None,
         timestamp: Utc::now(),
     };
