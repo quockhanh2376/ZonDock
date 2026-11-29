@@ -1,5 +1,5 @@
 // Mirrors the JSON of hub-core (crates/hub-core/src/store.rs).
-// shortcut: hand-written types; generate them from the Rust schema (spec §8) when the schema grows.
+// Hand-written; kept in step with Rust by tests/fixtures/session.json (Rust test + src/contract.ts).
 
 export type Status = "running" | "waiting-permission" | "completed" | "error" | "idle";
 

@@ -1,0 +1,15 @@
+{
+  "hostId": "local-1a2b3c4d",
+  "agentType": "claude-code",
+  "sessionId": "s1",
+  "status": "completed",
+  "turnId": null,
+  "turnCount": 2,
+  "projectName": "ZonDock",
+  "windowHint": { "app": "WindowsTerminal.exe", "title": "ZonDock", "windowId": "4242" },
+  "unseen": true,
+  "snoozedUntil": null,
+  "needsVerify": false,
+  "updatedAt": "2026-11-29T01:15:20Z",
+  "revision": 7
+}

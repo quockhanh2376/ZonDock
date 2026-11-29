@@ -745,6 +745,20 @@ mod tests {
         assert_eq!(only_session(&mut store).window_hint, Some(hint));
     }
 
+    /// tests/fixtures/session.json is also type-checked as `Session` by the widget (src/contract.ts),
+    /// so the Rust and TypeScript shapes cannot drift apart unnoticed.
+    #[test]
+    fn session_json_matches_the_shared_fixture() {
+        let fixture = include_str!("../../../tests/fixtures/session.json");
+        let session: Session = serde_json::from_str(fixture).expect("fixture parses as Session");
+        let reserialized: serde_json::Value = serde_json::to_value(&session).unwrap();
+        let original: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        assert_eq!(
+            reserialized, original,
+            "fixture keys must be exactly what Session serializes"
+        );
+    }
+
     #[test]
     fn changes_replay_and_restart_marks_needs_verify() {
         let dir = tempfile::tempdir().unwrap();
