@@ -140,3 +140,76 @@ mod tests {
         assert_ne!(focus_window("0", "WindowsTerminal.exe"), Focus::Window);
     }
 }
+
+/// Per-user secret storage (spec §9: tokens in the OS credential store when available).
+/// Windows Credential Manager; elsewhere there is no store and callers keep the config file.
+pub mod secret {
+    #[cfg(windows)]
+    pub use super::win_secret::{delete, get, set};
+
+    #[cfg(not(windows))]
+    pub fn get(_name: &str) -> Option<String> {
+        None
+    }
+
+    /// Returns false when there is no store or the write failed; keep the secret elsewhere then.
+    #[cfg(not(windows))]
+    pub fn set(_name: &str, _value: &str) -> bool {
+        false
+    }
+
+    #[cfg(not(windows))]
+    pub fn delete(_name: &str) {}
+}
+
+#[cfg(windows)]
+mod win_secret {
+    use windows_sys::Win32::Security::Credentials::{
+        CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE,
+        CRED_TYPE_GENERIC,
+    };
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn get(name: &str) -> Option<String> {
+        let target = wide(name);
+        let mut cred: *mut CREDENTIALW = std::ptr::null_mut();
+        // SAFETY: CredReadW fills `cred` on success; it is freed with CredFree below.
+        unsafe {
+            if CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred) == 0 || cred.is_null() {
+                return None;
+            }
+            let c = &*cred;
+            let blob = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize);
+            let value = String::from_utf8(blob.to_vec()).ok();
+            CredFree(cred as *const _);
+            value
+        }
+    }
+
+    pub fn set(name: &str, value: &str) -> bool {
+        let mut target = wide(name);
+        let mut blob = value.as_bytes().to_vec();
+        let cred = CREDENTIALW {
+            Type: CRED_TYPE_GENERIC,
+            TargetName: target.as_mut_ptr(),
+            CredentialBlobSize: blob.len() as u32,
+            CredentialBlob: blob.as_mut_ptr(),
+            // Stays on this machine for this user; not roamed to other PCs.
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            ..Default::default()
+        };
+        // SAFETY: every pointer in `cred` points into buffers that outlive the call.
+        unsafe { CredWriteW(&cred, 0) != 0 }
+    }
+
+    pub fn delete(name: &str) {
+        let target = wide(name);
+        // SAFETY: plain call with a NUL-terminated name.
+        unsafe {
+            CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0);
+        }
+    }
+}
