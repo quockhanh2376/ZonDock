@@ -59,8 +59,27 @@ pub fn deliver(cfg: &Config, dir: &Path, event: Event) {
     }
 }
 
+/// Exclusive lock shared by every hook process touching the spool; released when dropped
+/// (also if the process dies).
+fn lock_spool(dir: &Path) -> std::io::Result<fs::File> {
+    fs::create_dir_all(dir)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("spool.lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
 /// Claims the spool by renaming it, so two hook processes never resend the same file.
 fn take_spool(dir: &Path) -> Vec<Event> {
+    if !spool_path(dir).exists() {
+        return Vec::new();
+    }
+    let Ok(_lock) = lock_spool(dir) else {
+        return Vec::new();
+    };
     let Ok(suffix) = hub_core::config::random_hex(4) else {
         return Vec::new();
     };
@@ -84,8 +103,8 @@ pub fn read_events(path: &Path) -> Vec<Event> {
         .collect()
 }
 
-/// shortcut: read-modify-write without a lock; two hooks failing at the same instant can drop a line. Add a file lock if that shows up in doctor.
 fn append_spool(dir: &Path, events: &[Event]) -> std::io::Result<()> {
+    let _lock = lock_spool(dir)?;
     let path = spool_path(dir);
     let mut all = read_events(&path);
     all.extend_from_slice(events);
@@ -95,6 +114,53 @@ fn append_spool(dir: &Path, events: &[Event]) -> std::io::Result<()> {
         serde_json::to_writer(&mut out, event)?;
         out.push(b'\n');
     }
-    fs::create_dir_all(dir)?;
     fs::File::create(&path)?.write_all(&out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hub_core::{Scope, Source, Status};
+
+    fn event(id: &str) -> Event {
+        Event {
+            schema_version: 1,
+            event_id: id.into(),
+            host_id: "h".into(),
+            agent_type: "claude-code".into(),
+            scope: Scope::Session,
+            source: Source::Hook,
+            session_id: Some("s".into()),
+            turn_id: None,
+            status: Some(Status::Running),
+            event_kind: None,
+            project_name: None,
+            message: None,
+            window_hint: None,
+            source_sequence: None,
+            timestamp: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn concurrent_appends_lose_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_owned();
+        let writers: Vec<_> = (0..8)
+            .map(|t| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for i in 0..20 {
+                        append_spool(&path, &[event(&format!("{t}-{i}"))]).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for w in writers {
+            w.join().unwrap();
+        }
+        assert_eq!(read_events(&spool_path(&path)).len(), 160);
+        assert_eq!(take_spool(&path).len(), 160);
+        assert!(take_spool(&path).is_empty());
+    }
 }
