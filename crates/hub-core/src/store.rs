@@ -22,10 +22,29 @@ pub struct Session {
     pub window_hint: Option<WindowHint>,
     /// A turn finished and the user has not looked at it yet.
     pub unseen: bool,
+    /// The user asked to be reminded of this turn later, not before this time.
+    #[serde(default)]
+    pub snoozed_until: Option<DateTime<Utc>>,
     /// Restored from disk after a restart; no fresh event has confirmed it yet.
     pub needs_verify: bool,
     pub updated_at: DateTime<Utc>,
     pub revision: i64,
+}
+
+/// Identifies one session row (spec §3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionKey {
+    pub host_id: String,
+    pub agent_type: String,
+    pub session_id: String,
+}
+
+/// What the user did with a finished turn on the widget (spec §9 mark_seen / snooze_turn).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Attention {
+    Seen,
+    SnoozeUntil(DateTime<Utc>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -211,6 +230,52 @@ impl Store {
         Ok(snapshot)
     }
 
+    /// Applies a widget action to `turn_count` of a session. None when nothing changed, or the
+    /// turn is no longer current (a newer turn started after the click).
+    pub fn set_attention(
+        &mut self,
+        key: &SessionKey,
+        turn_count: u32,
+        attention: Attention,
+    ) -> rusqlite::Result<Option<ChangeRecord>> {
+        let tx = self.conn.transaction()?;
+        let Some(mut session) = tx
+            .query_row(
+                "SELECT data FROM sessions WHERE host_id = ?1 AND agent_type = ?2 AND session_id = ?3",
+                params![key.host_id, key.agent_type, key.session_id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            .map(|data| from_json::<Session>(&data))
+        else {
+            return Ok(None);
+        };
+        if session.turn_count != turn_count {
+            return Ok(None);
+        }
+        let before = session.clone();
+        match attention {
+            Attention::Seen => {
+                session.unseen = false;
+                session.snoozed_until = None;
+            }
+            Attention::SnoozeUntil(until) => session.snoozed_until = Some(until),
+        }
+        if session == before {
+            return Ok(None);
+        }
+        let revision = current_revision(&tx)? + 1;
+        session.revision = revision;
+        put_session(&tx, &session)?;
+        let change = Change::Session(session);
+        tx.execute(
+            "INSERT INTO changes (revision, data) VALUES (?1, ?2)",
+            params![revision, to_json(&change)],
+        )?;
+        tx.commit()?;
+        Ok(Some(ChangeRecord { revision, change }))
+    }
+
     pub fn changes_since(&self, after: i64) -> rusqlite::Result<Vec<ChangeRecord>> {
         let mut stmt = self
             .conn
@@ -265,6 +330,7 @@ fn apply_session(
                     .or(if new_turn { None } else { prev.turn_id }),
                 turn_count: prev.turn_count + u32::from(new_turn),
                 unseen: finished(status) || (!new_turn && prev.unseen),
+                snoozed_until: if new_turn { None } else { prev.snoozed_until },
                 project_name: event.project_name.clone().or(prev.project_name),
                 window_hint: event.window_hint.clone().or(prev.window_hint),
                 ..new_session(event, session_id, status, revision)
@@ -290,6 +356,7 @@ fn new_session(event: &Event, session_id: String, status: Status, revision: i64)
         project_name: event.project_name.clone(),
         window_hint: event.window_hint.clone(),
         unseen: finished(status),
+        snoozed_until: None,
         needs_verify: false,
         updated_at: event.timestamp,
         revision,
@@ -477,6 +544,53 @@ mod tests {
         let snap = store.snapshot().unwrap();
         assert!(snap.sessions.is_empty());
         assert_eq!(snap.notifications.len(), 1);
+    }
+
+    #[test]
+    fn mark_seen_and_snooze_apply_only_to_the_current_turn() {
+        let mut store = Store::open_in_memory().unwrap();
+        let key = SessionKey {
+            host_id: "h".into(),
+            agent_type: "claude-code".into(),
+            session_id: "s1".into(),
+        };
+        store.ingest(&event("a", Status::Running, 1)).unwrap();
+        store.ingest(&event("b", Status::Completed, 2)).unwrap();
+        assert!(only_session(&mut store).unseen);
+
+        let until = DateTime::from_timestamp(100, 0).unwrap();
+        let snoozed = store
+            .set_attention(&key, 1, Attention::SnoozeUntil(until))
+            .unwrap()
+            .unwrap();
+        assert_eq!(snoozed.revision, 3);
+        assert_eq!(only_session(&mut store).snoozed_until, Some(until));
+        assert_eq!(store.changes_since(2).unwrap(), vec![snoozed]);
+
+        // A click on an old turn, or one that changes nothing, writes nothing.
+        assert_eq!(store.set_attention(&key, 7, Attention::Seen).unwrap(), None);
+        store
+            .set_attention(&key, 1, Attention::Seen)
+            .unwrap()
+            .unwrap();
+        assert_eq!(store.set_attention(&key, 1, Attention::Seen).unwrap(), None);
+        let s = only_session(&mut store);
+        assert_eq!((s.unseen, s.snoozed_until, s.revision), (false, None, 4));
+
+        // A new turn starts clean, and a snooze does not carry over.
+        store
+            .set_attention(&key, 1, Attention::SnoozeUntil(until))
+            .unwrap();
+        store.ingest(&event("c", Status::Running, 3)).unwrap();
+        assert_eq!(only_session(&mut store).snoozed_until, None);
+        let missing = SessionKey {
+            session_id: "nope".into(),
+            ..key
+        };
+        assert_eq!(
+            store.set_attention(&missing, 1, Attention::Seen).unwrap(),
+            None
+        );
     }
 
     #[test]

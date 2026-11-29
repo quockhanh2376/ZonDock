@@ -12,6 +12,7 @@ export interface Session {
   turnCount: number;
   projectName: string | null;
   unseen: boolean;
+  snoozedUntil: string | null;
   needsVerify: boolean;
   updatedAt: string;
   revision: number;
@@ -44,14 +45,20 @@ export function applyChange(state: HubState, change: ChangeRecord): HubState | n
   return { revision: change.revision, sessions };
 }
 
-// Spec W5: waiting for approval, finished-unseen, finished, running, idle; newest first within a group.
-function rank(s: Session): number {
+/** Unseen and not snoozed (or the snooze has run out): the turn still asks for a look. */
+export function needsLook(s: Session, now: Date): boolean {
+  return s.unseen && (s.snoozedUntil === null || new Date(s.snoozedUntil) <= now);
+}
+
+// Spec W5: waiting for approval, finished-unseen whose reminder is due, finished, running, idle;
+// newest first within a group.
+function rank(s: Session, now: Date): number {
   if (s.status === "waiting-permission") return 0;
   const finished = s.status === "completed" || s.status === "error";
-  if (finished) return s.unseen ? 1 : 2;
+  if (finished) return needsLook(s, now) ? 1 : 2;
   return s.status === "running" ? 3 : 4;
 }
 
-export function sortSessions(sessions: Iterable<Session>): Session[] {
-  return [...sessions].sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt));
+export function sortSessions(sessions: Iterable<Session>, now: Date): Session[] {
+  return [...sessions].sort((a, b) => rank(a, now) - rank(b, now) || b.updatedAt.localeCompare(a.updatedAt));
 }
