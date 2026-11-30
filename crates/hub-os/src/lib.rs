@@ -37,7 +37,13 @@ impl Focus {
 }
 
 #[cfg(windows)]
-pub use win::{focus_window, foreground_window};
+pub use win::{alert, focus_window, foreground_window};
+
+/// Error box for a windowed app with no console; elsewhere stderr.
+#[cfg(not(windows))]
+pub fn alert(title: &str, text: &str) {
+    eprintln!("{title}: {text}");
+}
 
 #[cfg(not(windows))]
 pub fn foreground_window() -> Option<WindowInfo> {
@@ -60,7 +66,7 @@ mod win {
         },
         UI::WindowsAndMessaging::{
             GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-            SetForegroundWindow, ShowWindow, SW_RESTORE,
+            MessageBoxW, SetForegroundWindow, ShowWindow, MB_ICONERROR, MB_OK, SW_RESTORE,
         },
     };
 
@@ -103,6 +109,20 @@ mod win {
                 app: process_name(hwnd)?,
                 title: String::from_utf16_lossy(&buf[..n]),
             })
+        }
+    }
+
+    pub fn alert(title: &str, text: &str) {
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let (title, text) = (wide(title), wide(text));
+        // SAFETY: both buffers are NUL-terminated and outlive the call; no owner window.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
         }
     }
 

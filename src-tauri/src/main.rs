@@ -116,7 +116,11 @@ fn toggle_widget(app: &AppHandle, force_show: bool) {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let result = tauri::Builder::default()
+        // Must come first: a second launch hands over to the running widget and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            toggle_widget(app, true)
+        }))
         // Off until the user ticks it in the tray menu (spec W6: autostart is optional).
         .plugin(tauri_plugin_autostart::Builder::new().build())
         // Remember where the widget sat; visibility is ours (tray), not restored.
@@ -230,6 +234,10 @@ fn main() {
             set_integration,
             focus_session
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running ZonDock");
+        .run(tauri::generate_context!());
+    // The app has no console, so a startup failure (busy port, unreadable config) needs a dialog.
+    if let Err(e) = result {
+        hub_os::alert("ZonDock", &format!("ZonDock không khởi động được:\n{e}"));
+        std::process::exit(1);
+    }
 }
