@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyChange, fromSnapshot, sortSessions, type Session } from "./sessions.ts";
+import { applyChange, fromSnapshot, needsLook, sortSessions, type Session } from "./sessions.ts";
 
 const session = (id: string, status: Session["status"], unseen = false, updatedAt = "2026-11-29T01:00:00Z"): Session => ({
   hostId: "h",
@@ -49,4 +49,9 @@ test("a snoozed turn sinks until its reminder is due", () => {
   const at = (iso: string) => sortSessions(sessions, new Date(iso)).map((s) => s.sessionId);
   assert.deepEqual(at("2026-11-29T03:30:00Z"), ["unseen", "snoozed", "seen"]);
   assert.deepEqual(at("2026-11-29T04:00:00Z"), ["snoozed", "unseen", "seen"]);
+});
+
+test("an idle session is never flagged new", () => {
+  assert.equal(needsLook(session("i", "idle", true), new Date()), false);
+  assert.equal(needsLook(session("d", "completed", true), new Date()), true);
 });

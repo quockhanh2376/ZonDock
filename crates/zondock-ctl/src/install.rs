@@ -100,11 +100,11 @@ pub fn target(agent: &str) -> Option<Target> {
     })
 }
 
-/// The hook command that runs `ctl` (a zondock-ctl binary). Forward slashes and quotes survive
-/// bash, PowerShell and cmd alike.
+/// The hook command that runs `ctl` (a zondock-ctl binary): the native path in double quotes.
+/// Native separators matter: Codex runs Windows hooks through `cmd.exe /C`, which rejects
+/// `C:/...` paths (exit 1), while bash (Claude Code) keeps `\` inside double quotes.
 pub fn hook_command(ctl: &Path, agent: &str) -> String {
-    let exe = ctl.to_string_lossy().replace('\\', "/");
-    format!("\"{exe}\" hook --agent {agent}")
+    format!("\"{}\" hook --agent {agent}", ctl.display())
 }
 
 /// Adds `name` = our entry to a file of named hooks, keeping every other entry (backup first).
@@ -501,14 +501,11 @@ mod tests {
     }
 
     #[test]
-    fn hook_command_is_quoted() {
-        let cmd = hook_command(
-            Path::new(r"C:\Program Files\ZonDock\zondock-ctl.exe"),
-            "codex",
-        );
+    fn hook_command_is_quoted_with_native_separators() {
+        let ctl = Path::new("/opt/zon dock/zondock-ctl");
         assert_eq!(
-            cmd,
-            "\"C:/Program Files/ZonDock/zondock-ctl.exe\" hook --agent codex"
+            hook_command(ctl, "codex"),
+            "\"/opt/zon dock/zondock-ctl\" hook --agent codex"
         );
     }
 }
