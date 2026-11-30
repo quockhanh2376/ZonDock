@@ -104,7 +104,18 @@ pub fn target(agent: &str) -> Option<Target> {
 /// Native separators matter: Codex runs Windows hooks through `cmd.exe /C`, which rejects
 /// `C:/...` paths (exit 1), while bash (Claude Code) keeps `\` inside double quotes.
 pub fn hook_command(ctl: &Path, agent: &str) -> String {
-    format!("\"{}\" hook --agent {agent}", ctl.display())
+    command_for(ctl, agent, cfg!(windows))
+}
+
+/// Codex on Windows runs hooks through PowerShell, where a quoted path alone is a string, not a
+/// command (exit 1): the call operator `&` makes it run.
+fn command_for(ctl: &Path, agent: &str, windows: bool) -> String {
+    let call = if windows && agent == "codex" {
+        "& "
+    } else {
+        ""
+    };
+    format!("{call}\"{}\" hook --agent {agent}", ctl.display())
 }
 
 /// Adds `name` = our entry to a file of named hooks, keeping every other entry (backup first).
@@ -506,6 +517,15 @@ mod tests {
         assert_eq!(
             hook_command(ctl, "codex"),
             "\"/opt/zon dock/zondock-ctl\" hook --agent codex"
+        );
+        let win = Path::new(r"C:\Zon Dock\zondock-ctl.exe");
+        assert_eq!(
+            command_for(win, "codex", true),
+            r#"& "C:\Zon Dock\zondock-ctl.exe" hook --agent codex"#
+        );
+        assert_eq!(
+            command_for(win, "claude-code", true),
+            r#""C:\Zon Dock\zondock-ctl.exe" hook --agent claude-code"#
         );
     }
 }
