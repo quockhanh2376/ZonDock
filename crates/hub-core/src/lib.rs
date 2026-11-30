@@ -3,6 +3,7 @@
 pub mod config;
 pub mod event;
 pub mod store;
+pub mod toast;
 
 pub use event::*;
 pub use store::*;
