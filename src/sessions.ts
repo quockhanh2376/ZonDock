@@ -49,7 +49,9 @@ export function applyChange(state: HubState, change: ChangeRecord): HubState | n
 
 /** Unseen and not snoozed (or the snooze has run out): the turn still asks for a look. */
 export function needsLook(s: Session, now: Date): boolean {
-  return s.unseen && (s.snoozedUntil === null || new Date(s.snoozedUntil) <= now);
+  // "Mới" belongs to a finished turn; once the session goes idle or runs again it is no longer news.
+  const finished = s.status === "completed" || s.status === "error";
+  return finished && s.unseen && (s.snoozedUntil === null || new Date(s.snoozedUntil) <= now);
 }
 
 // Spec W5: waiting for approval, finished-unseen whose reminder is due, finished, running, idle;
