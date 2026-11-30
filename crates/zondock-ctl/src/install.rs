@@ -215,7 +215,8 @@ fn invalid(path: &Path, why: &str) -> io::Error {
 
 fn read_json(path: &Path) -> io::Result<Option<Value>> {
     match fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text)
+        // Notepad and PowerShell 5.1 save UTF-8 with a BOM, which serde_json rejects.
+        Ok(text) => serde_json::from_str(text.trim_start_matches('\u{feff}'))
             .map(Some)
             .map_err(|_| invalid(path, "not valid JSON")),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -461,6 +462,8 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ \"hooks\": ");
         fs::write(&path, "[]").unwrap();
         assert!(install_merge(&path, CLAUDE_EVENTS, "claude-code", CMD).is_err());
+        fs::write(&path, "\u{feff}{}").unwrap();
+        assert!(install_merge(&path, CLAUDE_EVENTS, "claude-code", CMD).is_ok());
     }
 
     #[test]
