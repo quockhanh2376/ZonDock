@@ -515,7 +515,7 @@ mod tests {
     fn hook_command_is_quoted_with_native_separators() {
         let ctl = Path::new("/opt/zon dock/zondock-ctl");
         assert_eq!(
-            hook_command(ctl, "codex"),
+            command_for(ctl, "codex", false),
             "\"/opt/zon dock/zondock-ctl\" hook --agent codex"
         );
         let win = Path::new(r"C:\Zon Dock\zondock-ctl.exe");
