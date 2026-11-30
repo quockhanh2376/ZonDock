@@ -4,13 +4,14 @@
 use chrono::{Duration, Utc};
 use hub_api::Hub;
 use hub_core::{config, Attention, SessionKey, Snapshot, Store};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, State, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_window_state::StateFlags;
 use tokio::sync::broadcast::error::RecvError;
 use zondock_ctl::{agents::AGENTS, install};
@@ -123,6 +124,7 @@ fn main() {
         }))
         // Off until the user ticks it in the tray menu (spec W6: autostart is optional).
         .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         // Remember where the widget sat; visibility is ours (tray), not restored.
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -203,11 +205,42 @@ fn main() {
 
             let mut changes = hub.subscribe();
             let handle = app.handle().clone();
+            let key = |s: &hub_core::Session| {
+                (
+                    s.host_id.clone(),
+                    s.agent_type.clone(),
+                    s.session_id.clone(),
+                )
+            };
+            let mut last: HashMap<_, hub_core::Status> = hub
+                .snapshot()?
+                .sessions
+                .iter()
+                .map(|s| (key(s), s.status))
+                .collect();
             tauri::async_runtime::spawn(async move {
                 loop {
                     match changes.recv().await {
                         Ok(change) => {
                             let _ = handle.emit("hub_changed", &change);
+                            if let hub_core::Change::Session(s) = &change.change {
+                                let prev = last.insert(key(s), s.status);
+                                // No toast while the user is looking at the widget.
+                                let watching = handle
+                                    .get_webview_window("main")
+                                    .and_then(|w| w.is_focused().ok())
+                                    .unwrap_or(false);
+                                if let (false, Some((title, body))) =
+                                    (watching, hub_core::toast::message(prev, s))
+                                {
+                                    let _ = handle
+                                        .notification()
+                                        .builder()
+                                        .title(title)
+                                        .body(body)
+                                        .show();
+                                }
+                            }
                         }
                         // The UI sees the revision gap and reloads the snapshot.
                         Err(RecvError::Lagged(_)) => continue,
