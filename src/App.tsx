@@ -43,7 +43,7 @@ export function App() {
           <button type="button" onClick={() => setShowSettings(true)} className="font-medium text-sky-600 underline dark:text-sky-400">
             Cài đặt
           </button>{" "}
-          để nối Claude Code, Codex hoặc Kiro.
+          để nối Claude Code, Codex hoặc Antigravity.
         </p>
       ) : (
         <ul aria-live="polite" className="flex flex-col gap-2">

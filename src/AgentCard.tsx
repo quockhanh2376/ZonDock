@@ -16,7 +16,6 @@ const SNOOZE_MINUTES = 15;
 export const AGENT_NAMES: Record<string, string> = {
   "claude-code": "Claude Code",
   codex: "Codex CLI",
-  kiro: "Kiro CLI",
   "claude-desktop": "Claude Desktop",
   antigravity: "Antigravity CLI",
 };

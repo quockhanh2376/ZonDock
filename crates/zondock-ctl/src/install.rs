@@ -25,7 +25,6 @@ const CODEX_EVENTS: &[&str] = &[
     "Stop",
     "SessionEnd",
 ];
-const KIRO_TRIGGERS: &[&str] = CODEX_EVENTS;
 const ANTIGRAVITY_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "Stop"];
 const NAMED_ENTRY: &str = "zondock";
 const TIMEOUT_SECS: u64 = 5;
@@ -36,11 +35,6 @@ pub enum Target {
     Merge {
         path: PathBuf,
         events: &'static [&'static str],
-    },
-    /// A hook file ZonDock owns outright (Kiro CLI V3 `~/.kiro/hooks/*.json`).
-    Own {
-        path: PathBuf,
-        triggers: &'static [&'static str],
     },
     /// One entry named "zondock" in a shared file of named hooks, each event a list of handlers
     /// (Antigravity `~/.gemini/config/hooks.json`). The event is passed on the command line,
@@ -54,16 +48,13 @@ pub enum Target {
 impl Target {
     pub fn path(&self) -> &Path {
         match self {
-            Target::Merge { path, .. } | Target::Own { path, .. } | Target::Named { path, .. } => {
-                path
-            }
+            Target::Merge { path, .. } | Target::Named { path, .. } => path,
         }
     }
 
     pub fn events(&self) -> &'static [&'static str] {
         match self {
             Target::Merge { events, .. } | Target::Named { events, .. } => events,
-            Target::Own { triggers, .. } => triggers,
         }
     }
 }
@@ -87,10 +78,6 @@ pub fn target(agent: &str) -> Option<Target> {
         "codex" => Target::Merge {
             path: dir("CODEX_HOME", ".codex").join("hooks.json"),
             events: CODEX_EVENTS,
-        },
-        "kiro" => Target::Own {
-            path: home().join(".kiro").join("hooks").join("zondock.json"),
-            triggers: KIRO_TRIGGERS,
         },
         "antigravity" => Target::Named {
             path: home().join(".gemini").join("config").join("hooks.json"),
@@ -161,7 +148,6 @@ pub fn install(agent: &str, ctl: &Path) -> io::Result<PathBuf> {
     let command = hook_command(ctl, agent);
     match &target {
         Target::Merge { path, events } => install_merge(path, events, agent, &command)?,
-        Target::Own { path, triggers } => install_own(path, triggers, &command)?,
         Target::Named { path, events } => install_named(path, events, &command)?,
     }
     Ok(target.path().to_owned())
@@ -172,7 +158,6 @@ pub fn uninstall(agent: &str) -> io::Result<PathBuf> {
     let target = target(agent).ok_or_else(|| io::Error::other(format!("unknown agent {agent}")))?;
     match &target {
         Target::Merge { path, .. } => uninstall_merge(path, agent)?,
-        Target::Own { path, .. } => uninstall_own(path)?,
         Target::Named { path, .. } => uninstall_named(path)?,
     }
     Ok(target.path().to_owned())
@@ -308,25 +293,6 @@ pub fn uninstall_merge(path: &Path, agent: &str) -> io::Result<()> {
     Ok(())
 }
 
-pub fn install_own(path: &Path, triggers: &[&str], command: &str) -> io::Result<()> {
-    let hooks: Vec<Value> = triggers
-        .iter()
-        .map(|t| json!({ "name": format!("zondock-{t}"), "trigger": t,
-                         "action": { "type": "command", "command": command }, "timeout": TIMEOUT_SECS }))
-        .collect();
-    write_atomic(
-        path,
-        &json!({ "version": "v1", "description": "ZonDock: report session state to the widget", "hooks": hooks }),
-    )
-}
-
-pub fn uninstall_own(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
-    }
-}
-
 /// How many events have a ZonDock handler for `agent` (doctor).
 pub fn installed_events(target: &Target, agent: &str) -> io::Result<usize> {
     if let Target::Named { path, .. } = target {
@@ -360,10 +326,6 @@ pub fn installed_events(target: &Target, agent: &str) -> io::Result<usize> {
                         .any(|h| is_ours(h, agent))
                 })
             })
-            .count(),
-        (Target::Own { .. }, Some(Value::Array(hooks))) => hooks
-            .iter()
-            .filter(|h| h.get("action").is_some_and(|a| is_ours(a, agent)))
             .count(),
         _ => 0,
     })
@@ -464,29 +426,6 @@ mod tests {
         assert!(install_merge(&path, CLAUDE_EVENTS, "claude-code", CMD).is_err());
         fs::write(&path, "\u{feff}{}").unwrap();
         assert!(install_merge(&path, CLAUDE_EVENTS, "claude-code", CMD).is_ok());
-    }
-
-    #[test]
-    fn kiro_gets_its_own_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(".kiro/hooks/zondock.json");
-        let command = "\"/opt/zon dock/zondock-ctl\" hook --agent kiro";
-        install_own(&path, KIRO_TRIGGERS, command).unwrap();
-        let file = read(&path);
-        assert_eq!(file["version"], "v1");
-        assert_eq!(file["hooks"][4]["trigger"], "Stop");
-        assert_eq!(file["hooks"][4]["action"]["command"], command);
-        let target = Target::Own {
-            path: path.clone(),
-            triggers: KIRO_TRIGGERS,
-        };
-        assert_eq!(
-            installed_events(&target, "kiro").unwrap(),
-            KIRO_TRIGGERS.len()
-        );
-        uninstall_own(&path).unwrap();
-        uninstall_own(&path).unwrap();
-        assert!(!path.exists());
     }
 
     #[test]

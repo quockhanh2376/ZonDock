@@ -156,7 +156,7 @@ fn two_prompts_make_two_turns_on_one_card() {
 }
 
 #[test]
-fn codex_turn_ids_and_kiro_sessions_share_the_hub() {
+fn codex_turn_ids_count_turns() {
     let port = start_hub();
     let home = tempfile::tempdir().unwrap();
     write_config(home.path(), port);
@@ -170,11 +170,6 @@ fn codex_turn_ids_and_kiro_sessions_share_the_hub() {
     codex("PostToolUse", "t1");
     codex("Stop", "t1");
     codex("UserPromptSubmit", "t2");
-    run_hook(
-        home.path(),
-        "kiro",
-        json!({"session_id": "k1", "hook_event_name": "UserPromptSubmit", "cwd": "/w/web"}),
-    );
 
     let all = sessions(port);
     let by_agent = |a: &str| all.iter().find(|s| s["agentType"] == a).unwrap().clone();
@@ -183,7 +178,6 @@ fn codex_turn_ids_and_kiro_sessions_share_the_hub() {
         (&c["status"], &c["turnId"], &c["turnCount"]),
         (&json!("running"), &json!("t2"), &json!(2))
     );
-    assert_eq!(by_agent("kiro")["status"], "running");
 }
 
 #[test]
@@ -197,7 +191,7 @@ fn install_then_doctor() {
     assert_eq!(out.status.code(), Some(1), "no hooks installed yet");
     assert!(String::from_utf8_lossy(&out.stdout).contains("FAIL no agent hooks installed"));
 
-    for agent in ["claude-code", "codex", "kiro"] {
+    for agent in ["claude-code", "codex"] {
         let out = ctl(home.path(), &["hooks", "install", "--agent", agent], "");
         assert!(
             out.status.success(),
@@ -207,7 +201,6 @@ fn install_then_doctor() {
     }
     assert!(home.path().join(".claude/settings.json").exists());
     assert!(home.path().join(".codex/hooks.json").exists());
-    assert!(home.path().join(".kiro/hooks/zondock.json").exists());
 
     let out = doctor();
     let report = String::from_utf8_lossy(&out.stdout);
@@ -224,14 +217,18 @@ fn install_then_doctor() {
     );
     assert_eq!(doctor().status.code(), Some(1), "hub down");
 
-    for agent in ["claude-code", "codex", "kiro"] {
+    for agent in ["claude-code", "codex"] {
         assert!(
             ctl(home.path(), &["hooks", "uninstall", "--agent", agent], "")
                 .status
                 .success()
         );
     }
-    assert!(!home.path().join(".kiro/hooks/zondock.json").exists());
+    assert!(
+        !ctl(home.path(), &["hooks", "install", "--agent", "kiro"], "")
+            .status
+            .success()
+    );
 }
 
 #[test]

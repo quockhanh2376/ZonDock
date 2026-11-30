@@ -1,6 +1,6 @@
 # ZonDock
 
-Widget desktop gom trạng thái các coding agent (Claude Code, Codex CLI, Kiro CLI) vào một chỗ. Đặc tả và lộ trình: [ZonDock-Spec-va-Lo-trinh.md](ZonDock-Spec-va-Lo-trinh.md).
+Widget desktop gom trạng thái các coding agent (Claude Code, Codex CLI, Antigravity CLI) vào một chỗ. Đặc tả và lộ trình: [ZonDock-Spec-va-Lo-trinh.md](ZonDock-Spec-va-Lo-trinh.md).
 
 ## Hiện có
 
@@ -54,7 +54,6 @@ Cách dễ nhất: mở widget → bấm biểu tượng bánh răng → **Integ
 ```bash
 zondock-ctl hooks install --agent claude-code
 zondock-ctl hooks install --agent codex
-zondock-ctl hooks install --agent kiro
 zondock-ctl hooks install --agent antigravity
 zondock-ctl doctor
 ```
@@ -63,7 +62,6 @@ zondock-ctl doctor
 |---|---|---|
 | Claude Code | `~/.claude/settings.json` (thêm entry, giữ hook sẵn có, backup `settings.json.zondock-bak`) | chạy, chờ duyệt, xong, lỗi, rảnh |
 | Codex CLI | `~/.codex/hooks.json` (cùng quy tắc). Codex chỉ chạy hook sau khi bạn duyệt (trust) trong Codex | chạy, chờ duyệt, xong, rảnh; có turn ID |
-| Kiro CLI V3 | `~/.kiro/hooks/zondock.json` (file riêng của ZonDock). Chờ duyệt cần Kiro CLI 3.4+ | chạy, chờ duyệt, xong, rảnh |
 | Antigravity CLI | `~/.gemini/config/hooks.json` (một mục tên `zondock`, giữ các hook khác, backup). Không có hook chờ duyệt | chạy, xong, lỗi, rảnh |
 
 `hooks uninstall --agent <a>` chỉ gỡ entry của ZonDock. Hub tắt thì sự kiện được giữ trong `spool.jsonl` và gửi lại (tối đa 24 giờ, 1000 sự kiện) ở lần hook kế tiếp.
