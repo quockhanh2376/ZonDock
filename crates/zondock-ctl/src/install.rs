@@ -104,7 +104,18 @@ pub fn target(agent: &str) -> Option<Target> {
 /// Native separators matter: Codex runs Windows hooks through `cmd.exe /C`, which rejects
 /// `C:/...` paths (exit 1), while bash (Claude Code) keeps `\` inside double quotes.
 pub fn hook_command(ctl: &Path, agent: &str) -> String {
-    format!("\"{}\" hook --agent {agent}", ctl.display())
+    command_for(ctl, agent, cfg!(windows))
+}
+
+/// Codex on Windows runs hooks through PowerShell, where a quoted path alone is a string, not a
+/// command (exit 1): the call operator `&` makes it run.
+fn command_for(ctl: &Path, agent: &str, windows: bool) -> String {
+    let call = if windows && agent == "codex" {
+        "& "
+    } else {
+        ""
+    };
+    format!("{call}\"{}\" hook --agent {agent}", ctl.display())
 }
 
 /// Adds `name` = our entry to a file of named hooks, keeping every other entry (backup first).
@@ -204,7 +215,8 @@ fn invalid(path: &Path, why: &str) -> io::Error {
 
 fn read_json(path: &Path) -> io::Result<Option<Value>> {
     match fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text)
+        // Notepad and PowerShell 5.1 save UTF-8 with a BOM, which serde_json rejects.
+        Ok(text) => serde_json::from_str(text.trim_start_matches('\u{feff}'))
             .map(Some)
             .map_err(|_| invalid(path, "not valid JSON")),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -450,6 +462,8 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ \"hooks\": ");
         fs::write(&path, "[]").unwrap();
         assert!(install_merge(&path, CLAUDE_EVENTS, "claude-code", CMD).is_err());
+        fs::write(&path, "\u{feff}{}").unwrap();
+        assert!(install_merge(&path, CLAUDE_EVENTS, "claude-code", CMD).is_ok());
     }
 
     #[test]
@@ -504,8 +518,17 @@ mod tests {
     fn hook_command_is_quoted_with_native_separators() {
         let ctl = Path::new("/opt/zon dock/zondock-ctl");
         assert_eq!(
-            hook_command(ctl, "codex"),
+            command_for(ctl, "codex", false),
             "\"/opt/zon dock/zondock-ctl\" hook --agent codex"
+        );
+        let win = Path::new(r"C:\Zon Dock\zondock-ctl.exe");
+        assert_eq!(
+            command_for(win, "codex", true),
+            r#"& "C:\Zon Dock\zondock-ctl.exe" hook --agent codex"#
+        );
+        assert_eq!(
+            command_for(win, "claude-code", true),
+            r#""C:\Zon Dock\zondock-ctl.exe" hook --agent claude-code"#
         );
     }
 }
