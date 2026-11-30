@@ -11,8 +11,8 @@ use std::io::Read;
 use zondock_ctl::{agents, deliver, doctor, install};
 
 const USAGE: &str = "usage:
-  zondock-ctl hook --agent <claude-code|codex|kiro|antigravity> [--event <name>]
-  zondock-ctl hooks install|uninstall --agent <claude-code|codex|kiro|antigravity>
+  zondock-ctl hook --agent <claude-code|codex|antigravity> [--event <name>]
+  zondock-ctl hooks install|uninstall --agent <claude-code|codex|antigravity>
   zondock-ctl doctor";
 
 fn main() {
@@ -34,7 +34,7 @@ fn main() {
         ["doctor"] => doctor::run(),
         _ => {
             eprintln!("{USAGE}");
-            // Not 1 or 2: Kiro reads exit 1 from a Stop hook as "keep working", Claude Code reads 2 as "block".
+            // Not 2: Claude Code reads exit 2 from a hook as "block".
             64
         }
     };

@@ -8,10 +8,12 @@
 
 Ước tính cho một dev toàn thời gian quen Rust/Tauri, có AI hỗ trợ, có quyền cài agent trên máy thử và có máy Mac khi đến nhánh macOS. Tuần tính từ khi bắt đầu dev. Các khoảng bao gồm thời gian tích hợp và thử trên OS trong phạm vi từng dòng. Không coi lịch dự kiến là kết quả đã đo.
 
+Phạm vi agent: chỉ Claude Code, Codex CLI và Antigravity CLI. Agent khác (vd. Kiro) bổ sung sau nếu cần.
+
 | Bản giao | Thời lượng | Mốc lũy kế nếu làm tuần tự | Người dùng làm được gì |
 |---|---:|---:|---|
 | Win11 prototype | 3–5 ngày | Tuần 1 | Một phiên Claude Code gửi hook, hiện trên widget. Có kết quả thử focus và toast trên máy thật. |
-| Win11 MVP | Nằm trong lịch Win11 | Tuần 2–3 | Nhiều phiên Claude Code, Codex CLI, Kiro CLI cùng lên một widget, mỗi agent được ghi rõ các trạng thái hỗ trợ. |
+| Win11 MVP | Nằm trong lịch Win11 | Tuần 2–3 | Nhiều phiên Claude Code, Codex CLI, Antigravity CLI cùng lên một widget, mỗi agent được ghi rõ các trạng thái hỗ trợ. |
 | Win11 v1 local | Tổng 4–5 tuần từ đầu | Tuần 4–5 | Cài, nâng cấp, gỡ, tự khởi động, tray, light/dark, snooze, khôi phục, focus theo đích đã xác minh. |
 | Ubuntu Server → widget Win11 | Thêm 1–2 tuần | Tuần 5–7 | Widget Win11 đọc các phiên trên VM Ubuntu đang chạy daemon Go của MuDo qua Tailscale hoặc SSH. |
 | Ubuntu Desktop | Thêm 2–3 tuần | Tuần 7–10 | Gói desktop cài được trên Ubuntu LTS đã chọn. Có kết quả riêng cho Wayland và X11 ở bản Ubuntu có hai loại phiên. |
@@ -23,7 +25,7 @@ Các mốc trên bao gồm ba CLI cho Win11 và kiểm thử lại từng CLI c�
 
 | Nguồn gốc | Công việc trong ZonDock | Cách xác nhận |
 |---|---|---|
-| MuDo server/ — daemon Go mudod, hook, HTTP/SSE và chế độ fake | Chụp fixture đã bỏ dữ liệu riêng. Dùng daemon cũ làm mốc cho logic Claude/Kiro và làm nguồn remote ban đầu | Ghim commit và phiên bản. So trạng thái sau từng sự kiện trên cùng bộ fixture, bao gồm chờ quyền, tiếp tục, kết thúc và ngắt kết nối |
+| MuDo server/ — daemon Go mudod, hook, HTTP/SSE và chế độ fake | Chụp fixture đã bỏ dữ liệu riêng. Dùng daemon cũ làm mốc cho logic Claude và làm nguồn remote ban đầu | Ghim commit và phiên bản. So trạng thái sau từng sự kiện trên cùng bộ fixture, bao gồm chờ quyền, tiếp tục, kết thúc và ngắt kết nối |
 | MuDo app/ — widget SwiftUI | Dựng lại widget bằng Tauri 2, React 19, TypeScript, Vite, Tailwind CSS 4 và lucide-react. Giữ cách ưu tiên phiên chờ, hoàn thành chưa xem và snooze | Dùng kịch bản từ mudod fake. Ghi sai khác có chủ đích, ví dụ mặc định ẩn nội dung prompt |
 | Logic thuần Go/Swift đủ điều kiện | Dùng rust-anything analyze để chọn đơn vị, record đầu vào/đầu ra, viết Rust, build, diff rồi gate trên đơn vị đó | Chỉ đánh dấu tương đương trên các ca đã so. Swift bridge có giới hạn về kiểu và hàm hỗ trợ. GUI, focus và toast cần bài thử native |
 
@@ -84,8 +86,8 @@ Giữ **một main** cho schema, core và UI. Tạo các nhánh công việc fea
 |---|---|---|
 | W1 · tuần 1 | Ghim MuDo và rust-anything, thu fixture, dựng Tauri và core tối thiểu. Nối một hook Claude thật qua zondock-ctl đến một card | Hai prompt liên tiếp cùng session tạo hai lượt trên cùng dòng. Đóng hub giữa lượt không làm Claude lỗi |
 | W2 · tuần 1 | Thử Win32 focus trên Windows Terminal, VS Code, cửa sổ minimize và tiêu đề trùng. Thử WinRT listener với nhận dạng gói, capability và yêu cầu quyền từ UI thread trên kiểu cài dự kiến | Ghi rõ đích nào chọn được tab/cửa sổ. Thử toast thật khi bật, tắt, thu hồi quyền và khi mở hai hội thoại. Nếu chỉ xác định được app, ghi đúng mức đó |
-| W3 · tuần 2 | Hoàn thiện API v1, SQLite, session reducer và replay. Thêm adapter Codex CLI, Kiro CLI. Ghi version CLI và loại tín hiệu nhận được | Hai Claude cùng repo và một Codex có ba dòng. Stop của subagent không kết thúc lượt cha. Gửi trùng, đến muộn và restart đều cho kết quả đúng |
-| W4 · tuần 2–3 | Cài/gỡ hook có backup, merge cấu hình hiện có, kiểm tra đường dẫn có khoảng trắng. Hiển thị icon, project, agent, trạng thái, thời gian. Thêm thao tác focus và lựa chọn khi đích trùng | Cài hai lần chỉ có một hook. Gỡ xong giữ hook riêng của người dùng. Test Kiro interactive, ghi rõ phạm vi của non-interactive và IDE |
+| W3 · tuần 2 | Hoàn thiện API v1, SQLite, session reducer và replay. Thêm adapter Codex CLI, Antigravity CLI. Ghi version CLI và loại tín hiệu nhận được | Hai Claude cùng repo và một Codex có ba dòng. Stop của subagent không kết thúc lượt cha. Gửi trùng, đến muộn và restart đều cho kết quả đúng |
+| W4 · tuần 2–3 | Cài/gỡ hook có backup, merge cấu hình hiện có, kiểm tra đường dẫn có khoảng trắng. Hiển thị icon, project, agent, trạng thái, thời gian. Thêm thao tác focus và lựa chọn khi đích trùng | Cài hai lần chỉ có một hook. Gỡ xong giữ hook riêng của người dùng. Test Antigravity CLI interactive |
 | W5 · tuần 3–4 | Widget luôn nổi, kéo thả, compact, tray, theme, âm thanh tùy chọn, snooze, vị trí cửa sổ và màn hình thay đổi DPI. Thứ tự chờ duyệt → xong chưa xem đến hạn nhắc → xong → chạy → idle | Thử hai màn hình, scale 125%/150%, dark/light, thao tác bàn phím và tắt animation. Có nhãn chữ cho trạng thái. Widget không tự lấy focus khi nhận event |
 | W6 · tuần 4–5 | Đóng gói Win11 x64 với zondock-ctl, autostart tùy chọn, xử lý WebView2, nâng cấp và gỡ. Chọn NSIS hoặc MSI sau thử nghiệm W2. Chỉ đưa listener vào bản giao nếu hoạt động với gói đã chọn | Máy Win11 sạch cài được; chạy ba CLI, restart, sleep/resume và gỡ được. Khi listener không khả dụng, mục Claude Desktop hiển thị lý do và CLI vẫn chạy |
 
@@ -95,7 +97,7 @@ Giữ **một main** cho schema, core và UI. Tạo các nhánh công việc fea
 
 | Nhánh | Các bước triển khai | Nghiệm thu và đường quay lại |
 |---|---|---|
-| **U1 · Ubuntu Server trên ESXi** | Cấu hình host ID, URL và token trên Win11. Đọc snapshot/sự kiện theo giao thức thực của mudod qua một luồng SSE cho mỗi server. Dùng Tailscale hiện có hoặc SSH tunnel. Backoff có giới hạn và đồng bộ lại khi reconnect. Giữ API ghi ZonDock ở loopback | Thử mudod fake rồi chạy Claude/Kiro thật trên VM. Ngắt mạng, restart daemon, dùng hai host cùng session ID. Gỡ kết nối remote chỉ ảnh hưởng dòng của host đó. Bản Win local vẫn chạy |
+| **U1 · Ubuntu Server trên ESXi** | Cấu hình host ID, URL và token trên Win11. Đọc snapshot/sự kiện theo giao thức thực của mudod qua một luồng SSE cho mỗi server. Dùng Tailscale hiện có hoặc SSH tunnel. Backoff có giới hạn và đồng bộ lại khi reconnect. Giữ API ghi ZonDock ở loopback | Thử mudod fake rồi chạy Claude thật trên VM. Ngắt mạng, restart daemon, dùng hai host cùng session ID. Gỡ kết nối remote chỉ ảnh hưởng dòng của host đó. Bản Win local vẫn chạy |
 | **U2 · Ubuntu Desktop** | Chọn một Ubuntu LTS amd64 cụ thể làm bản hỗ trợ đầu tiên. Build Tauri với WebKitGTK, tạo .deb kèm CLI. Hoàn thiện tray, autostart và hook theo user. Thử GNOME Wayland trước, X11 ở môi trường hỗ trợ. Với X11, kiểm tra window ID/PID. Với Wayland, thử activation theo khả năng compositor và ứng dụng đích | Cài .deb trên VM desktop sạch; thử mất tray, thiếu đích focus, đổi scale và logout/login. Nếu compositor từ chối focus hoặc always-on-top, UI cung cấp cách mở widget/cửa sổ phù hợp. Kiểm tra terminal nội bộ và editor thực tế. [Wayland activation](https://wayland.app/protocols/xdg-activation-v1) |
 | **M1 · macOS Desktop** | Build app Apple silicon, bundle CLI ở vị trí ổn định, làm menu bar và khôi phục widget. Dùng adapter AppKit/Automation cho Terminal.app và editor đã chọn; yêu cầu quyền đúng lúc người dùng bấm chức năng. Thử ứng dụng song song với MuDo trong profile test để tránh hook báo hai lần | Thử máy Mac thật với quyền cho phép, từ chối và thu hồi, nhiều cửa sổ cùng workspace, sleep/wake. Kiểm tra .app/.dmg, nâng cấp giữ cấu hình. Trước phát hành công khai, ký và notarize gói phân phối. Intel/universal chỉ đưa vào danh sách hỗ trợ sau khi chạy thử |
 | **R2 · daemon Ubuntu thuần Rust, tùy chọn** | Chuyển logic Go theo đơn vị có fixture; bổ sung tiến trình headless và systemd user unit. Chạy song song ở cổng khác với dữ liệu thử, so snapshot, auth, SSE và hành vi hook. Kiểm tra cswap/iPhone nếu server có client phụ thuộc | Chỉ đổi một VM thử khi không còn sai khác ngoài danh sách đã duyệt. Lưu cấu hình và cách khôi phục daemon Go; quay lại bằng đổi URL nguồn hoặc khôi phục user unit cũ |
@@ -118,7 +120,7 @@ Nếu dùng nhiều coding agent để triển khai, một người phụ trách
 
 **Bản demo cuối tuần đầu:** trên laptop Win11, mở Claude Code, gửi prompt, quan sát card chuyển trạng thái và bấm về terminal. Sau đó thử hai cửa sổ cùng tên và hai hội thoại Claude Desktop. Kết quả ba bài này quyết định nhãn hành động trên card, mức hỗ trợ Desktop và lựa chọn bộ cài cho các tuần còn lại.
 
-**Tài liệu dùng khi triển khai:** [Đóng gói Tauri](https://v2.tauri.app/distribute/), [Claude Code hooks](https://code.claude.com/docs/en/hooks), [Codex hooks](https://developers.openai.com/codex/hooks/), [Kiro hook triggers](https://kiro.dev/docs/hooks/types/).
+**Tài liệu dùng khi triển khai:** [Đóng gói Tauri](https://v2.tauri.app/distribute/), [Claude Code hooks](https://code.claude.com/docs/en/hooks), [Codex hooks](https://developers.openai.com/codex/hooks/), [Antigravity hooks](https://antigravity.google/docs/hooks).
 
 ## 8. Hợp đồng dữ liệu v1
 
@@ -180,7 +182,7 @@ Rust sở hữu mô hình và validation. Mã TypeScript dùng type sinh từ sc
 
 | Lệnh dự kiến | Hợp đồng triển khai |
 |---|---|
-| zondock-ctl hook --agent claude-code | Đọc payload của nhà cung cấp, lọc trường cho phép, gửi local API. Adapter Codex/Kiro chọn bằng cùng cờ. Không in nội dung vào stdout của hook. Khi hub offline, hook kết thúc phù hợp với hợp đồng theo dõi của nhà cung cấp. |
+| zondock-ctl hook --agent claude-code | Đọc payload của nhà cung cấp, lọc trường cho phép, gửi local API. Adapter Codex/Antigravity chọn bằng cùng cờ. Không in nội dung vào stdout của hook. Khi hub offline, hook kết thúc phù hợp với hợp đồng theo dõi của nhà cung cấp. |
 | zondock-ctl doctor | Kiểm tra hub, xác thực, quyền đọc cấu hình, phiên bản adapter, hook đã đăng ký và lần thấy sự kiện gần nhất. Lệnh chẩn đoán trả mã lỗi khi kiểm tra thất bại. |
 | zondock-ctl hooks install / uninstall --agent | Cập nhật đúng entry do ZonDock quản lý; backup và ghi file cấu hình bằng thay thế nguyên tử. Nếu cấu hình lỗi hoặc bị sửa đồng thời, giữ bản gốc và báo chẩn đoán. |
 
@@ -201,7 +203,7 @@ Widget có bốn trạng thái màn hình cần thiết kế: chưa kết nối 
 |---|---|---|
 | Cuối tuần 1 | WinRT listener có nhận được toast thật trên gói cài dự kiến, với đúng AppID và quyền theo user? | Bật collector trên tổ hợp đã đạt; nếu thiếu session ID thì chỉ hiện thông báo cấp app. |
 | Cuối tuần 1 | Terminal/editor cung cấp định danh nào bền khi trùng tiêu đề và PID thay đổi? | Chốt ngữ nghĩa nút mở tab/cửa sổ và cách chọn khi mơ hồ. |
-| Trước Win11 MVP | Mỗi bản Claude/Codex/Kiro cung cấp những hook nào trong chế độ sử dụng của anh? | Công bố ma trận agent/version; mỗi trạng thái có một bài thử tái hiện được. |
+| Trước Win11 MVP | Mỗi bản Claude/Codex/Antigravity cung cấp những hook nào trong chế độ sử dụng của anh? | Công bố ma trận agent/version; mỗi trạng thái có một bài thử tái hiện được. |
 | Trước U1/U2/M1 | Giao thức daemon Go đã ghim, bản Ubuntu LTS và môi trường đồ họa mục tiêu, máy Mac và tài khoản ký | Chốt phạm vi tổ hợp thực sự được hỗ trợ và điều chỉnh lịch riêng của nhánh đó. |
 
 **Tiêu chí hoàn thành dự án theo phạm vi roadmap:** Win11 có bản v1 cài được, Win11 đọc được VM Ubuntu, Ubuntu Desktop và macOS có gói native đã thử, cùng một schema v1 đi xuyên qua các lớp. Mỗi release có danh sách chức năng đã kiểm thử, giới hạn đã biết và đường quay lại bản dùng trước.

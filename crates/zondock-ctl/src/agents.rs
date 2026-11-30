@@ -3,7 +3,7 @@
 use hub_core::Status;
 use serde_json::Value;
 
-pub const AGENTS: [&str; 4] = ["claude-code", "codex", "kiro", "antigravity"];
+pub const AGENTS: [&str; 3] = ["claude-code", "codex", "antigravity"];
 
 #[derive(Debug, PartialEq)]
 pub struct Mapped {
@@ -20,7 +20,6 @@ pub fn map(agent: &str, event: Option<&str>, payload: &Value) -> Option<Mapped> 
     match agent {
         "claude-code" => claude_code(payload),
         "codex" => codex(payload),
-        "kiro" => kiro(payload),
         "antigravity" => antigravity(event?, payload),
         _ => None,
     }
@@ -92,28 +91,6 @@ fn codex(p: &Value) -> Option<Mapped> {
         status,
         turn_id: text(p, "turn_id"),
         user_present: matches!(event, "UserPromptSubmit" | "SessionStart"),
-    })
-}
-
-/// Kiro CLI V3 hooks (kiro.dev/docs/hooks/types). Accepts the 2.x camelCase spellings too.
-fn kiro(p: &Value) -> Option<Mapped> {
-    let event = p["hook_event_name"].as_str()?.to_ascii_lowercase();
-    let status = match event.as_str() {
-        "sessionstart" | "agentspawn" | "sessionend" => Status::Idle,
-        "userpromptsubmit" | "posttooluse" => Status::Running,
-        "permissionrequest" => Status::WaitingPermission,
-        "stop" => Status::Completed,
-        // SubagentStop must not end the parent turn.
-        _ => return None,
-    };
-    Some(Mapped {
-        session_id: text(p, "session_id")?,
-        status,
-        turn_id: None,
-        user_present: matches!(
-            event.as_str(),
-            "userpromptsubmit" | "sessionstart" | "agentspawn"
-        ),
     })
 }
 
@@ -219,17 +196,6 @@ mod tests {
         );
         assert_eq!(s("UserPromptSubmit", json!({"agent_id": "sub-1"})), None);
         assert_eq!(s("PreToolUse", json!({})), None);
-    }
-
-    #[test]
-    fn maps_kiro_v3_and_legacy_names() {
-        let s = |e| status("kiro", e, json!({}));
-        assert_eq!(s("SessionStart"), Some(Status::Idle));
-        assert_eq!(s("agentSpawn"), Some(Status::Idle));
-        assert_eq!(s("userPromptSubmit"), Some(Status::Running));
-        assert_eq!(s("PermissionRequest"), Some(Status::WaitingPermission));
-        assert_eq!(s("Stop"), Some(Status::Completed));
-        assert_eq!(s("SubagentStop"), None);
     }
 
     #[test]

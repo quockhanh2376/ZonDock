@@ -11,7 +11,6 @@ interface HookStatus {
 
 const NOTES: Record<string, string> = {
   codex: "Codex chỉ chạy hook sau khi bạn duyệt (trust) trong Codex.",
-  kiro: "Cần Kiro CLI V3; trạng thái chờ duyệt cần bản 3.4 trở lên.",
   antigravity: "Antigravity không có hook chờ duyệt nên thẻ không hiện Chờ duyệt.",
 };
 
