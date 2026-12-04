@@ -1,5 +1,5 @@
 [package]
-name = "checkin"
+name = "asw-event"
 version = "1.0.0"
 edition = "2021"
 

@@ -1,4 +1,4 @@
-// Check-in: phones on the same Wi-Fi scan a QR code and submit Staff ID + name.
+// ASW Event: phones on the same Wi-Fi scan a QR code and submit Staff ID + name.
 // The admin page (QR, list, Excel export) only answers on this computer.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -14,7 +14,7 @@ fn data_file() -> PathBuf {
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_default();
-    dir.join("checkin-data.txt")
+    dir.join("asw-event-data.txt")
 }
 
 fn main() {
@@ -71,7 +71,7 @@ fn handle(mut req: Request) -> std::io::Result<()> {
         (Method::Get, "/admin") if local => req.respond(html(&admin_page())),
         (Method::Get, "/export") if local => {
             let bytes = xlsx(&rows()).map_err(std::io::Error::other)?;
-            let name = chrono::Local::now().format("checkin-%Y%m%d-%H%M.xlsx");
+            let name = chrono::Local::now().format("ASW-Event-%Y%m%d-%H%M.xlsx");
             req.respond(
                 Response::from_data(bytes)
                     .with_header(hdr(
@@ -224,18 +224,18 @@ fn esc(s: &str) -> String {
 const CSS: &str = "body{font-family:system-ui,sans-serif;margin:0;background:#f5f6f8;color:#1b1f24}main{max-width:560px;margin:0 auto;padding:24px 16px}h1{font-size:1.4rem}label{display:block;margin:16px 0 6px;font-weight:600}input{width:100%;box-sizing:border-box;padding:12px;font-size:1rem;border:1px solid #c5cad3;border-radius:8px}button,.btn{display:inline-block;margin:16px 8px 0 0;padding:12px 20px;font-size:1rem;border:0;border-radius:8px;background:#1f6feb;color:#fff;text-decoration:none;cursor:pointer}table{width:100%;border-collapse:collapse;margin-top:12px;background:#fff}td,th{padding:8px;border-bottom:1px solid #e3e6ea;text-align:left}.note{background:#fff7d6;border:1px solid #e9d27a;padding:12px;border-radius:8px}.btn.alt{background:#57606a}.qr{background:#fff;padding:16px;border-radius:12px;text-align:center;margin-top:12px}.qr svg{max-width:100%;height:auto}";
 
 const FORM: &str = concat!(
-    "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Check-in</title><style>",
+    "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>ASW Event</title><style>",
     "{CSS}",
-    "</style><main><h1>Nhập thông tin</h1><form method=post action=/submit>",
+    "</style><main><h1>ASW Event</h1><p>Nhập thông tin</p><form method=post action=/submit>",
     "<label for=id>Staff ID</label><input id=id name=id required maxlength=40 placeholder=\"VD: ASWVN083\" autocapitalize=characters autocomplete=off>",
     "<label for=name>Họ và tên</label><input id=name name=name required maxlength=80 autocomplete=name>",
     "<button>Gửi</button></form></main>"
 );
 
 const ADMIN: &str = concat!(
-    "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Check-in QR</title><style>",
+    "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>ASW Event</title><style>",
     "{CSS}",
-    "</style><main><h1>Quét mã để nhập thông tin</h1>",
+    "</style><main><h1>ASW Event</h1><h2>Quét mã để nhập thông tin</h2>",
     "<p class=note><b>Lưu ý:</b> hãy kết nối điện thoại vào <b>cùng mạng Wi-Fi</b> với máy tính này, rồi mở Camera và quét mã QR bên dưới.</p>",
     "<div class=qr>{QR}<p>{URL}</p></div>",
     "<a class=btn href=/export>Export Excel</a><a class=\"btn alt\" href=/admin>Làm mới</a>",

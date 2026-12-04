@@ -33,6 +33,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d92bec98840b8f03a5ff5413de5293bfcd8bf96467cf5452609f939ec6f5de16"
 
 [[package]]
+name = "asw-event"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "local-ip-address",
+ "qrcode",
+ "rust_xlsxwriter",
+ "tiny_http",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -71,17 +82,6 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
-
-[[package]]
-name = "checkin"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "local-ip-address",
- "qrcode",
- "rust_xlsxwriter",
- "tiny_http",
-]
 
 [[package]]
 name = "chrono"
